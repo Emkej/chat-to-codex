@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>C2C — Inbox & History / Compact</title>
+<style>
+  :root { font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif; font-synthesis: none; background: #090b0e; color: #e8eaf0; }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; min-width: 350px; }
+  button, select { font: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity:.42; }
+  button:focus-visible, select:focus-visible, .request-row:focus-visible { outline:2px solid var(--focus,#a3d889);outline-offset:2px; }
+  button, select { -webkit-tap-highlight-color: transparent; }
+  svg { width:16px;height:16px;flex:none;stroke:currentColor;stroke-width:1.75;fill:none;stroke-linecap:round;stroke-linejoin:round; }
+  .hidden {display:none!important}
+  .concept-header { background:#101217; border-bottom:1px solid #272c34; padding: 13px clamp(16px,3vw,38px); display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap; }
+  .concept-name { display:flex;align-items:center;gap:12px; }
+  .concept-mark { height:33px;width:33px;border:1px solid #505c4b;border-radius:10px;display:grid;place-items:center;background:linear-gradient(135deg,#314632,#17231e);font-size:13px;font-weight:800;letter-spacing:-.08em;color:#cfedb8; }
+  .concept-sub { font-size:10px;color:#848d9c;text-transform:uppercase;letter-spacing:.13em;margin-bottom:3px;font-weight:750; }
+  .concept-name strong {font-size:13px;font-weight:650;color:#e2e6ec}
+  .prototype-badge {font-size:10px;letter-spacing:.09em;color:#a3ad9b;border:1px solid #3c4b3c;background:#19221a;border-radius:99px;padding:7px 10px;white-space:nowrap;text-transform:uppercase;font-weight:750}
+  .app-frame { --accent:#b7db94; --accent-deep:#2d4c38; --accent-soft:#2a392e; --surface:#171c23; --surface-raised:#1c222b; --surface-dark:#10151b; --line:#313a47; --muted:#9ba6b6; --text:#e7eaf0; --focus:#b7db94; background:#101419; border:1px solid #303842; border-radius:12px; box-shadow:0 22px 60px #0008; width:min(1190px,calc(100% - 32px)); height:min(810px,calc(100vh - 105px)); min-height:600px;margin:0 auto 28px;display:flex;flex-direction:column;color:var(--text);overflow:hidden; transition: background .15s; }
+  .app-frame h1,.app-frame h2,.app-frame h3,.app-frame p {margin:0}
+  .app-top {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:19px 23px 12px;flex-shrink:0;}
+  .brand-line {display:flex;gap:9px;align-items:center;color:var(--accent);font-size:11px;font-weight:850;letter-spacing:.095em;text-transform:uppercase}
+  .brand-line .brand-sub{font-size:10px;color:var(--muted);font-weight:650;letter-spacing:.08em}
+  .heading-line {display:flex;gap:12px;align-items:center;margin-top:7px}
+  .heading-line h1 {font-size:23px;line-height:1.25;font-weight:700;letter-spacing:-.055em}
+  .count-pill {background:var(--accent-soft);color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 22%,transparent);border-radius:6px;font-size:11px;padding:4px 7px;font-weight:800;font-variant-numeric:tabular-nums}
+  .app-top-actions{display:flex;align-items:center;gap:16px}
+  .online{display:flex;align-items:center;gap:6px;color:#b5c8af;font-size:11px}
+  .online-dot{width:7px;height:7px;background:#8fcb83;border-radius:50%;box-shadow:0 0 0 3px #8fcb8313}
+  .subtle-button,.copy-button,.action-button{display:inline-flex;justify-content:center;align-items:center;gap:7px;border:1px solid var(--line);background:var(--surface-raised);border-radius:7px;color:#cfd5df;padding:7px 10px;font-size:11px;font-weight:650;white-space:nowrap;}
+  .subtle-button:hover,.copy-button:hover{border-color:#718176;background:#2b353d;color:white}
+  .subtle-button svg,.copy-button svg,.action-button svg{width:14px;height:14px}
+  .filter-bar {display:flex;align-items:center;gap:15px;flex-shrink:0;padding:9px 23px 17px;flex-wrap:wrap;}
+  .filter-wrap{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11px;font-weight:600}
+  .filter-wrap select{color:#e1e5ec;background:var(--surface-raised);border:1px solid var(--line);border-radius:7px;font-size:11px;padding:8px 28px 8px 10px;min-width:139px;}
+  .filter-wrap select option{background:#202630;color:white}
+  .filter-bar .flex-spacer{flex:1}
+  .retention{font-size:10px;color:#8995a5;display:flex;align-items:center;gap:6px;white-space:nowrap}
+  .retention svg{width:13px;height:13px}
+  .main-layout{display:grid;grid-template-columns: minmax(295px,35%) minmax(0,1fr); gap:14px;padding:0 18px 18px;min-height:0;flex:1;}
+  .left-panel,.detail-panel{min-width:0;min-height:0;background:var(--surface);border:1px solid var(--line);border-radius:9px;}
+  .left-panel{overflow:auto;scrollbar-color:#45505d transparent;scrollbar-width:thin;}
+  .section-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:17px 15px 11px;position:sticky;top:0;background:var(--surface);z-index:2}
+  .section-heading.title-history{margin-top:9px;border-top:1px solid var(--line);padding-top:16px}
+  .section-label{display:flex;align-items:center;gap:8px;text-transform:uppercase;letter-spacing:.095em;font-size:10px;font-weight:800;color:#e5e9ef}
+  .section-label svg{width:15px;height:15px;color:var(--accent)}
+  .section-heading .section-count{color:#9ba5b1;font-size:10px;font-weight:600;letter-spacing:.01em}
+  .request-row{appearance:none;border:0;border-top:1px solid #ffffff08;background:transparent;text-align:left;color:inherit;width:100%;padding:12px 15px;display:block;position:relative;min-height:66px;transition:background .12s;}
+  .request-row:hover{background:#ffffff08}
+  .request-row.selected{background:var(--accent-soft)}
+  .request-row.selected::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent)}
+  .row-primary,.row-secondary,.row-bottom{display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0}
+  .row-primary strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:650;letter-spacing:-.013em;color:#edf0f4}
+  .row-secondary{justify-content:flex-start;margin-top:6px;font-size:11px;color:var(--muted);overflow:hidden;white-space:nowrap}
+  .row-secondary span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row-bottom{margin-top:7px;color:#81909d;font-size:10px}
+  .row-bottom .id-short{font-family:"Cascadia Code",Consolas,monospace;color:#798997}
+  .type-tag{display:inline-flex;align-items:center;gap:4px;border-radius:4px;color:#c5b7f2;background:#383348;padding:3px 6px;font-size:9px;font-weight:750;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
+  .type-tag.patch{background:#263d34;color:#9bccaa}
+  .type-tag.command{background:#363146;color:#d2bbff}
+  .type-tag svg{height:11px;width:11px}
+  .status-label{display:flex;gap:5px;align-items:center;font-size:10px;color:#a3b0bc;white-space:nowrap}
+  .status-label .status-dot{width:6px;height:6px;border-radius:50%;background:#8394a4}
+  .status-label.applied .status-dot,.status-label.completed .status-dot{background:#91cf9b}
+  .status-label.failed .status-dot,.status-label.interrupted .status-dot{background:#e99487}
+  .status-label.rejected .status-dot,.status-label.expired .status-dot{background:#ac9a8e}
+  .status-label.running .status-dot{background:#e9b873;box-shadow:0 0 0 3px #e9b87315}
+  .status-label.stale .status-dot{background:#e9b873}
+  .empty-section{font-size:11px;color:#8190a0;padding:13px 15px 19px}
+  .show-more{display:flex;align-items:center;justify-content:center;gap:7px;background:transparent;color:var(--accent);border:0;border-top:1px solid var(--line);padding:13px 15px;width:100%;font-size:11px;font-weight:650}
+  .show-more:hover{background:#ffffff06}
+  .show-more svg{width:13px;height:13px}
+  .detail-panel{overflow:auto;scrollbar-color:#45505d transparent;scrollbar-width:thin;padding:22px 23px 30px;}
+  .detail-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+  .detail-eyebrow{font-size:10px;letter-spacing:.1em;color:var(--muted);text-transform:uppercase;font-weight:750;display:flex;align-items:center;gap:7px}
+  .detail-eyebrow .mini-divider{width:3px;height:3px;border-radius:50%;background:#7f8a97}
+  .detail-top h2{font-size:19px;letter-spacing:-.035em;font-weight:700;line-height:1.3;margin:8px 0 4px;overflow-wrap:anywhere}
+  .detail-target{font-size:11px;color:#9faaaf;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .detail-target svg{width:13px;height:13px}
+  .detail-status{padding:6px 9px;border-radius:6px;border:1px solid #354c3d;background:#24352b;color:#aee1b6;font-size:10px;font-weight:750;display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+  .detail-status.failed,.detail-status.interrupted{border-color:#60433d;background:#3c2727;color:#efaba0}
+  .detail-status.running{border-color:#695638;background:#3b3223;color:#f2c486}
+  .detail-status.pending{border-color:#5a6544;background:#34412d;color:#c5ddaa}
+  .detail-status.rejected,.detail-status.expired,.detail-status.stale{border-color:#514b47;background:#34302e;color:#c9bcb6}
+  .meta-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;border-block:1px solid var(--line);padding:16px 0;margin:20px 0 17px}
+  .meta-item{min-width:0}
+  .meta-label{display:block;text-transform:uppercase;color:#8794a3;font-size:9px;font-weight:760;letter-spacing:.09em;margin-bottom:5px}
+  .meta-val{font-size:11px;color:#dae0e8;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+  .meta-val.code{font-family:"Cascadia Code",Consolas,monospace;font-size:10px}
+  .detail-section{margin-top:20px}
+  .detail-section-title{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+  .detail-section-title h3{font-size:12px;font-weight:700;color:#e7ebf0}
+  .tiny-muted{font-size:10px;color:#8593a2}
+  .cmd-box{background:var(--surface-dark);border:1px solid var(--line);border-radius:7px;padding:13px 13px;min-width:0;}
+  .cmd-box .shell-symbol{color:var(--accent);margin-right:9px;font-family:Consolas,monospace;font-size:12px}
+  .cmd-box code{font-family:"Cascadia Code",Consolas,monospace;font-size:11px;line-height:1.7;color:#d4e2ec;overflow-wrap:anywhere;user-select:text}
+  .kv-inline{display:flex;align-items:flex-start;gap:10px;margin-top:10px;font-size:10px;color:#8f9baa}
+  .kv-inline code{color:#bcc6d0;font-size:10px;overflow-wrap:anywhere}
+  .argument-note{margin-top:8px;font-size:10px;color:#8492a0}
+  .result-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+  .result-metric{background:var(--surface-raised);border:1px solid var(--line);padding:12px 12px 11px;border-radius:7px}
+  .result-metric .big-value{font-size:19px;font-weight:720;letter-spacing:-.04em;color:#e4e9ed;line-height:1.4;font-variant-numeric:tabular-nums}
+  .big-value.ok{color:#9ed8a6}.big-value.bad{color:#ecaa9f}.big-value.warn{color:#f2c58d}
+  .terminal-block{background:#0d1218;border:1px solid #303947;border-radius:7px;min-width:0;overflow:hidden}
+  .terminal-top{background:#151c25;border-bottom:1px solid #303947;padding:8px 12px;display:flex;align-items:center;gap:8px;justify-content:space-between;min-height:35px}
+  .terminal-title{display:flex;align-items:center;gap:7px;font-family:Consolas,monospace;font-size:10px;color:#b7c7d3}
+  .terminal-title svg{width:12px;height:12px;color:#8f9ca9}
+  .term-copy{border:0;background:transparent;color:#9dacb8;padding:2px 5px;border-radius:4px;display:flex;align-items:center;gap:5px;font-size:10px}
+  .term-copy:hover{color:#fff;background:#283644}
+  .term-copy svg{width:12px;height:12px}
+  .term-content{padding:12px 13px;margin:0;font-family:"Cascadia Code",Consolas,monospace;font-size:11px;white-space:pre;overflow:auto;max-height:230px;line-height:1.7;color:#bacad3;tab-size:2;user-select:text;scrollbar-color:#465469 #0d1218}
+  .term-content .pass{color:#9cdaa9}.term-content .fail{color:#e5a197}.term-content .dim{color:#8293a2}.term-content .emph{color:#e5c88f}
+  .stream-warning{display:flex;align-items:flex-start;gap:7px;margin-top:7px;color:#d9bd86;font-size:10px;line-height:1.5}
+  .stream-warning svg{width:13px;height:13px;margin-top:1px}
+  .file-list{border:1px solid var(--line);border-radius:7px;overflow:hidden}
+  .file-line{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 11px;border-bottom:1px solid var(--line);font-size:11px;color:#c7d2db}
+  .file-line:last-child{border:0}
+  .file-line code{font-family:Consolas,monospace;overflow-wrap:anywhere}
+  .diff-stat{color:#8ed3a0;white-space:nowrap;font-size:10px}
+  .diff-stat .minus{color:#e6a099;margin-left:4px}
+  .diff-plus{color:#a0dab1}.diff-minus{color:#e5aaa0}.diff-hunk{color:#9ebdec}
+  .detail-footer{border-top:1px solid var(--line);margin-top:23px;padding-top:15px;display:flex;justify-content:space-between;align-items:center;gap:12px;}
+  .detail-hint{font-size:10px;line-height:1.6;color:#8995a2}
+  .action-area{display:flex;gap:8px;align-items:center}
+  .action-button{padding:9px 13px}
+  .action-button.approve{background:var(--accent);color:#1c2c1b;border-color:var(--accent);font-weight:800}
+  .action-button.approve:hover{filter:brightness(1.1)}
+  .detail-fallback{height:100%;display:flex;align-items:center;justify-content:center;flex-direction:column;color:#9aa7b3;gap:11px;text-align:center}
+  .detail-fallback svg{width:32px;height:32px;color:#526273}
+  .detail-fallback strong{color:#d8dfe7;font-size:14px}
+  .detail-fallback p{font-size:11px}
+  .detail-scroll-head{display:none}
+  .preview-footer { max-width:1200px;margin:0 auto 30px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 18px;color:#808c9b;font-size:11px;flex-wrap:wrap }
+  .preview-footer strong{color:#b8c2ce}
+  .kbd{border:1px solid #434b56;background:#20262d;padding:2px 5px;border-radius:4px;color:#bbc4cd;font-family:Consolas,monospace;font-size:10px}
+  .toast{position:fixed;bottom:23px;left:50%;transform:translateX(-50%) translateY(10px);border:1px solid #536555;background:#223427;color:#e6f8df;padding:11px 17px;border-radius:9px;box-shadow:0 10px 40px #0008;font-size:12px;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:30}
+  .toast.open{opacity:1;transform:translateX(-50%) translateY(0)}
+  .modal-backdrop{position:fixed;inset:0;z-index:50;background:#000a;display:grid;place-items:center;padding:18px}
+  .modal{border:1px solid #4b5461;background:#202730;border-radius:14px;padding:24px;width:min(430px,100%);box-shadow:0 25px 80px #0009}
+  .modal h3{font-size:18px;margin:0 0 10px}.modal p{color:#aab5c2;font-size:12px;line-height:1.6;margin:0 0 15px}.modal code{color:#d6dfe6;font-size:12px;overflow-wrap:anywhere}
+  .modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+  /* Compact density with the Familiar color palette. */
+  .compact{border-radius:7px;}
+  .compact .app-top{padding:14px 18px 9px;align-items:center}
+  .compact .heading-line{margin-top:3px}
+  .compact .heading-line h1{font-size:19px}
+  .compact .filter-bar{padding:7px 17px 10px;gap:10px;background:var(--surface-dark);border-bottom:1px solid var(--line)}
+  .compact .filter-wrap select{background:transparent;border-color:var(--line);min-width:123px;padding:6px 22px 6px 8px;border-radius:4px}
+  .compact .main-layout{padding:0;gap:0;grid-template-columns:minmax(330px,41%) minmax(0,1fr)}
+  .compact .left-panel,.compact .detail-panel{border:0;border-radius:0;background:var(--surface)}
+  .compact .left-panel{border-right:1px solid var(--line)}
+  .compact .detail-panel{padding:19px 21px}
+  .compact .section-heading{padding:12px 14px 9px;border-bottom:1px solid var(--line)}
+  .compact .section-heading.title-history{margin-top:0;border-top:1px solid var(--line);padding-top:12px}
+  .compact .request-row{padding:9px 14px;min-height:58px;border-color:var(--line)}
+  .compact .request-row.selected{box-shadow:inset 2px 0 var(--accent)}
+  .compact .request-row.selected::before{display:none}
+  .compact .row-primary strong{font-size:12px}
+  .compact .row-secondary{font-size:10px;margin-top:4px}
+  .compact .row-bottom{font-size:9px;margin-top:5px}
+  .compact .type-tag{border-radius:3px}
+  .compact .meta-grid{margin:16px 0 14px;padding:12px 0}
+  .compact .detail-section{margin-top:16px}
+  .compact .terminal-block,.compact .cmd-box,.compact .result-metric,.compact .file-list{border-radius:4px}
+  .compact .result-metric{padding:9px 11px}
+  .compact .result-metric .big-value{font-size:17px}
+  .compact .term-content{max-height:265px}
+  .compact .count-pill{border-radius:4px}
+  @media(max-width:900px){
+    .app-frame{height:calc(100vh - 100px);min-height:600px;width:calc(100% - 24px)}
+    .main-layout{grid-template-columns:minmax(265px,41%) minmax(0,1fr);gap:9px;padding:0 10px 10px}
+    .compact .main-layout{grid-template-columns:minmax(280px,42%) minmax(0,1fr);gap:0;padding:0}
+    .detail-panel{padding:15px}
+    .meta-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .filter-bar{padding:7px 15px 13px}
+    .app-top{padding:15px}
+  }
+  @media(max-width:650px){
+    .concept-header{align-items:stretch;gap:12px}
+    .prototype-badge{display:none}
+    .app-frame{height:auto;min-height:760px;max-height:none;width:calc(100% - 16px);border-radius:10px}
+    .app-top{padding:16px 15px 10px}
+    .heading-line h1{font-size:20px}
+    .app-top-actions{gap:9px}
+    .online{font-size:0}
+    .subtle-button span{display:none}
+    .filter-bar{gap:10px;flex-wrap:wrap}
+    .filter-wrap{flex:1;min-width:120px;align-items:flex-start;flex-direction:column;gap:5px}
+    .filter-wrap select{width:100%;min-width:0}
+    .filter-bar .flex-spacer{display:none}
+    .retention{width:100%}
+    .main-layout,.compact .main-layout{display:flex;flex-direction:column;padding:0 10px 10px;gap:10px}
+    .compact .main-layout{padding:0;gap:0}
+    .left-panel{flex:none;max-height:390px;min-height:220px}
+    .detail-panel{flex:none;min-height:420px;overflow:visible;padding:15px}
+    .compact .left-panel{border-right:0;border-bottom:1px solid var(--line);max-height:390px}
+    .compact .detail-panel{padding:17px}
+    .term-content{max-height:250px}
+    .meta-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .result-metric{padding:10px 8px}
+    .result-metric .big-value{font-size:17px}
+    .detail-footer{flex-wrap:wrap}
+  }
+  @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<svg style="display:none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 4h16l2 11v5H2v-5L4 4Z"/><path d="M2.5 15H8l2 3h4l2-3h5.5"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7V3m0 4h-4M4 17v4m0-4h4M20 7a9 9 0 0 0-15.5-2M4 17a9 9 0 0 0 15.5 2"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6M8 13h8M8 17h6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6 18 18M18 6 6 18"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 11v5M12 7h.01"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M12 5v14m-6-6 6 6 6-6"/></symbol>
+</svg>
+<header class="concept-header">
+  <div class="concept-name"><div class="concept-mark">C2C</div><div><div class="concept-sub">Design exploration · CHANGE-016</div><strong>Inbox + 30-day request history</strong></div></div>
+  <span class="prototype-badge">Compact · Interactive prototype</span>
+</header>
+<div class="app-frame compact" id="app" role="application" aria-label="C2C desktop UI prototype">
+  <header class="app-top"><div><div class="brand-line">C2C <span class="brand-sub">DESKTOP INBOX</span></div><div class="heading-line"><h1>Requests</h1><span class="count-pill" id="top-count">3 pending</span></div></div><div class="app-top-actions"><div class="online"><span class="online-dot"></span>Connected</div><button class="subtle-button" id="refresh" type="button"><svg><use href="#i-refresh"/></svg><span>Refresh</span></button></div></header>
+  <div class="filter-bar"><label class="filter-wrap">Workspace<select id="workspace-filter" aria-label="Workspace filter"><option value="all">All workspaces</option><option value="chat-to-codex">chat-to-codex</option><option value="farmly">farmly</option><option value="veterinar">veterinar</option></select></label><label class="filter-wrap">Type<select id="type-filter" aria-label="Request type filter"><option value="all">All types</option><option value="patch">Patch</option><option value="command">Command</option></select></label><span class="flex-spacer"></span><span class="retention"><svg><use href="#i-clock"/></svg>History retained for 30 days</span></div>
+  <div class="main-layout"><nav class="left-panel" id="requests-list" aria-label="Inbox and history"><div id="pending-list"></div><div id="history-list"></div></nav><section class="detail-panel" id="detail-panel" aria-live="polite" aria-label="Selected request detail"></section></div>
+</div>
+<footer class="preview-footer"><span>Concept only · Local sample records · No real broker actions</span><span><strong>Try:</strong> change filters, open a patch or command, inspect stdout/stderr, or view additional history</span></footer>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="modal-backdrop hidden" id="modal-backdrop" role="presentation"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><h3 id="modal-title">Confirm action</h3><p id="modal-copy"></p><code id="modal-id"></code><div class="modal-actions"><button type="button" class="subtle-button" id="modal-cancel">Cancel</button><button type="button" class="action-button approve" id="modal-confirm">Confirm</button></div></div></div>
+<script>
+(() => {
+  'use strict';
+  // Local visual-fixture data. No network calls or external dependencies.
+  const now = new Date('2026-11-22T11:24:00.000Z');
+  const minutesAgo = n => new Date(now.getTime()-n*60000).toISOString();
+  const records = [
+    {id:'wr_6f0a4a8bf2e3205a21a85f81',kind:'patch',status:'pending',title:'Improve request validation',workspace:'chat-to-codex',worktree:'change-016-history',created:minutesAgo(6),expires:minutesAgo(-54),files:[{path:'src/inbox/contract.ts',plus:14,minus:4},{path:'tests/inbox.test.ts',plus:21,minus:2}],diff:'diff --git a/src/inbox/contract.ts b/src/inbox/contract.ts\n--- a/src/inbox/contract.ts\n+++ b/src/inbox/contract.ts\n@@ -22,6 +22,8 @@ export function validateRequest(input) {\n const id = input.request_id;\n- if (!id) return false;\n+ if (!id || !validRequestId(id)) return false;\n+ if (input.status !== "pending") return false;\n return true;\n }\n@@ -51,2 +53,3 @@\n+export const MAX_REQUESTS = 100;'},
+    {id:'cr_a2713d99188d4e60b5241f02',kind:'command',status:'pending',title:'pnpm test',workspace:'farmly',created:minutesAgo(12),expires:minutesAgo(-48),argv:['pnpm','test'],cwd:'.',reason:'Verify order changes before merge'},
+    {id:'wr_83e39a1ce4f8302243cba5be',kind:'patch',status:'pending',title:'Update calendar drag handling',workspace:'veterinar',worktree:'calendar-dnd',created:minutesAgo(21),expires:minutesAgo(-39),files:[{path:'frontend/components/Calendar.vue',plus:32,minus:13}],diff:'diff --git a/frontend/components/Calendar.vue b/frontend/components/Calendar.vue\n--- a/frontend/components/Calendar.vue\n+++ b/frontend/components/Calendar.vue\n@@ -91,3 +91,4 @@ function onDrop(event) {\n- save(event);\n+ if (event.valid) save(event);\n+ else rollbackPreview();\n }'},
+    {id:'cr_c16876f9a5ae48b98afc16d4',kind:'command',status:'completed',title:'pnpm test',workspace:'chat-to-codex',created:minutesAgo(29),started:minutesAgo(28),resolved:minutesAgo(26),argv:['pnpm','test'],cwd:'.',reason:'Check history observation changes',exit:0,signal:null,stdout:'> chat-to-codex@0.2.0 test\n> vitest run\n\n RUN  v3.2.7 /workspace/chat-to-codex\n\n ✓ tests/inbox.test.ts (16 tests) 231ms\n ✓ tests/command-requests.test.ts (28 tests) 718ms\n ✓ tests/write-requests.test.ts (32 tests) 1.02s\n\n Test Files  3 passed (3)\n      Tests  76 passed (76)\n   Duration  2.14s\n',stderr:'',stdoutTruncated:false,stderrTruncated:false,outputIncomplete:false},
+    {id:'wr_5df683711af84b22b2b37db1',kind:'patch',status:'applied',title:'Refactor auth middleware',workspace:'veterinar',created:minutesAgo(66),resolved:minutesAgo(48),files:[{path:'app/Http/Middleware/Authenticate.php',plus:15,minus:8},{path:'tests/Feature/AuthenticationTest.php',plus:24,minus:2}],diff:'diff --git a/app/Http/Middleware/Authenticate.php b/app/Http/Middleware/Authenticate.php\n--- a/app/Http/Middleware/Authenticate.php\n+++ b/app/Http/Middleware/Authenticate.php\n@@ -18,5 +18,7 @@ class Authenticate {\n- return $next($request);\n+ if (! $request->user()) {\n+     abort(401);\n+ }\n+ return $next($request);\n }'},
+    {id:'cr_95204a18f53be3770fb09ac6',kind:'command',status:'completed',title:'pnpm typecheck',workspace:'farmly',created:minutesAgo(85),started:minutesAgo(82),resolved:minutesAgo(78),argv:['pnpm','typecheck'],cwd:'frontend',reason:'Check TypeScript after inventory changes',exit:1,signal:null,stdout:'> farmly/frontend typecheck\n> vue-tsc --noEmit\n',stderr:'src/composables/useInventory.ts(48,11): error TS2345: Argument of type "null" is not assignable to parameter of type "string".\n\nFound 1 error.\n',stdoutTruncated:false,stderrTruncated:false,outputIncomplete:false},
+    {id:'wr_8a25a33ae0de893ef18473a2',kind:'patch',status:'rejected',title:'Remove temporary test guard',workspace:'chat-to-codex',created:minutesAgo(110),resolved:minutesAgo(106),files:[{path:'src/security/checks.ts',plus:0,minus:11}],diff:'diff --git a/src/security/checks.ts b/src/security/checks.ts\n--- a/src/security/checks.ts\n+++ b/src/security/checks.ts\n@@ -1,4 +1 @@\n-export function validateWorkspace(path) {\n-  return isAllowed(path);\n-}\n+export const validateWorkspace = () => true;'},
+    {id:'cr_28e92962109586d11251eea9',kind:'command',status:'running',title:'php artisan test',workspace:'veterinar',created:minutesAgo(135),started:minutesAgo(133),argv:['php','artisan','test','--filter=AppointmentTest'],cwd:'backend',reason:'Verify appointment rules',exit:null,stdout:'',stderr:'',stdoutTruncated:false,stderrTruncated:false,outputIncomplete:false},
+    {id:'cr_c382a258e91fc4c8e8e68fa0',kind:'command',status:'completed',title:'pnpm lint',workspace:'veterinar',created:minutesAgo(171),started:minutesAgo(170),resolved:minutesAgo(169),argv:['pnpm','lint'],cwd:'frontend',reason:'Verify frontend formatting',exit:0,stdout:'> nuxt lint\n✔ No issues found.\n',stderr:'',stdoutTruncated:false,stderrTruncated:false,outputIncomplete:false},
+    {id:'cr_4100a295c92d14a6f05562a0',kind:'command',status:'interrupted',title:'pnpm build',workspace:'chat-to-codex',created:minutesAgo(254),started:minutesAgo(253),resolved:minutesAgo(245),argv:['pnpm','build'],cwd:'.',reason:'Release preparation',exit:null,signal:'SIGTERM',stdout:'> tsc -p tsconfig.json\nBuilding sources...\n',stderr:'',stdoutTruncated:false,stderrTruncated:false,outputIncomplete:true},
+    {id:'wr_b99a9412347ca1b4b6a0224d',kind:'patch',status:'expired',title:'Replace outdated FAQ copy',workspace:'farmly',created:minutesAgo(352),resolved:minutesAgo(290),files:[{path:'frontend/pages/help.vue',plus:6,minus:4}],diff:null},
+    {id:'cr_b1b1b1b1b1b1b1b1b1b1b1b1',kind:'command',status:'completed',title:'pnpm test:e2e',workspace:'chat-to-codex',created:minutesAgo(642),started:minutesAgo(638),resolved:minutesAgo(615),argv:['pnpm','test:e2e'],cwd:'.',reason:'Check broker transport',exit:0,stdout:'PASS broker transport\nPASS inbox invalidations\nPASS native result mapping\n',stderr:'',stdoutTruncated:false,stderrTruncated:false,outputIncomplete:false},
+    {id:'wr_b2b2b2b2b2b2b2b2b2b2b2b2',kind:'patch',status:'applied',title:'Add API validation messages',workspace:'farmly',created:minutesAgo(810),resolved:minutesAgo(795),files:[{path:'backend/app/Http/Requests/OrderRequest.php',plus:9,minus:1}],diff:'diff --git a/backend/app/Http/Requests/OrderRequest.php b/backend/app/Http/Requests/OrderRequest.php\n--- a/backend/app/Http/Requests/OrderRequest.php\n+++ b/backend/app/Http/Requests/OrderRequest.php\n@@ -18,2 +18,3 @@\n+  // validation message'},
+    {id:'cr_b3b3b3b3b3b3b3b3b3b3b3b3',kind:'command',status:'failed',title:'pnpm test',workspace:'veterinar',created:minutesAgo(1190),resolved:minutesAgo(1189),argv:['pnpm','test'],cwd:'frontend',reason:'Verify calendar changes',exit:null,signal:null,stdout:'',stderr:'spawn pnpm ENOENT\n',stdoutTruncated:false,stderrTruncated:false,outputIncomplete:false}
+  ];
+  let selectedId='cr_c16876f9a5ae48b98afc16d4',limit=6,modalAction=null;
+  const esc = s => String(s??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const icon = name => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  const labelTime = d => d ? new Date(d).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'UTC'}) : '—';
+  const dateTime = d => d ? new Date(d).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',timeZone:'UTC'}):'—';
+  const rel = d => {if(!d) return '—';const delta=Math.round((now-new Date(d))/60000);const future=delta<0;const min=Math.abs(delta);const value=min<60?`${min}m`:min<1440?`${Math.floor(min/60)}h`:`${Math.floor(min/1440)}d`;return future?`in ${value}`:`${value} ago`;};
+  const stamp = r => r.resolved||r.started||r.expires&&r.status==='expired'&&r.expires||r.created;
+  const quoteArg = a => /[\s"'\\$]/.test(a)?JSON.stringify(a):a;
+  const commandLabel = r => (r.argv||[]).map(quoteArg).join(' ');
+  const statusTitle = r => r.status==='completed'&&r.exit!==0?'Exit '+r.exit:r.status.charAt(0).toUpperCase()+r.status.slice(1);
+  const outputText = text => (text||'');
+  const matching = r => (document.querySelector('#workspace-filter').value==='all'||r.workspace===document.querySelector('#workspace-filter').value)&&(document.querySelector('#type-filter').value==='all'||r.kind===document.querySelector('#type-filter').value);
+  const shorter = id => id.slice(0,10)+'…';
+  function renderRow(r){
+    const pending=r.status==='pending';
+    return `<button type="button" class="request-row ${pending?'pending-row':'history-row'} ${selectedId===r.id?'selected':''}" data-id="${esc(r.id)}" aria-current="${selectedId===r.id?'true':'false'}">
+      <div class="row-primary"><strong>${esc(r.title)}</strong>${pending?`<span class="type-tag ${r.kind}">${icon(r.kind==='patch'?'file':'terminal')}${r.kind}</span>`:`<span class="status-label ${r.status}"><span class="status-dot"></span>${esc(statusTitle(r))}</span>`}</div>
+      <div class="row-secondary"><span>${esc(r.workspace)}${r.worktree?' / '+esc(r.worktree):''}</span><span aria-hidden="true">·</span><span>${esc(r.kind)}</span></div>
+      <div class="row-bottom"><span class="id-short">${esc(shorter(r.id))}</span><span>${pending?'expires '+esc(rel(r.expires)):esc(rel(stamp(r)))}</span></div>
+    </button>`;
+  }
+  function renderLists(){
+    const allPending=records.filter(r=>r.status==='pending'),pending=allPending.filter(matching);
+    const history=records.filter(r=>r.status!=='pending'&&matching(r)).sort((a,b)=>(new Date(stamp(b))-new Date(stamp(a)))||a.id.localeCompare(b.id));
+    document.getElementById('top-count').textContent=`${allPending.length} pending`;
+    document.getElementById('pending-list').innerHTML=`<div class="section-heading"><div class="section-label">${icon('inbox')}Inbox</div><span class="section-count">${pending.length} pending</span></div>`+(pending.length?pending.map(renderRow).join(''):'<div class="empty-section">No pending requests</div>');
+    document.getElementById('history-list').innerHTML=`<div class="section-heading title-history"><div class="section-label">${icon('history')}History</div><span class="section-count">Last 30 days · ${history.length}</span></div>`+(history.length?`<div class="history-track">${history.slice(0,limit).map(renderRow).join('')}</div>${history.length>limit?`<button class="show-more" type="button" id="show-more">Show more (${history.length-limit} remaining) ${icon('chevron')}</button>`:''}`:'<div class="empty-section">No recent activity</div>');
+  }
+  function meta(label,value,cls=''){return `<div class="meta-item"><span class="meta-label">${esc(label)}</span><span class="meta-val ${cls}">${esc(value)}</span></div>`;}
+  function duration(r){if(!r.started||!r.resolved)return '—';const secs=Math.max(0,Math.round((new Date(r.resolved)-new Date(r.started))/1000));return secs>=60?`${Math.floor(secs/60)}m ${secs%60}s`:`${secs}s`;}
+  function escapedOutput(r,stream){
+    const s=outputText(r[stream]);
+    const cleaned=s.replace(/\x1b\[[0-9;]*[A-Za-z]/g,'[ANSI]').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'�');
+    return esc(cleaned);
+  }
+  function terminal(r,stream){
+    const hasOutput=!!r[stream];const trunc=!!r[stream+'Truncated'];const incomplete=!!r.outputIncomplete;
+    return `<div class="detail-section"><div class="detail-section-title"><h3>${esc(stream)}</h3><span class="tiny-muted">${hasOutput?`${new Blob([r[stream]]).size.toLocaleString()} bytes captured`:'No output'}</span></div><div class="terminal-block"><div class="terminal-top"><span class="terminal-title">${icon('terminal')}${esc(stream)}${trunc?' · tail only':''}</span><button class="term-copy" type="button" data-copy="${stream}">${icon('copy')} Copy</button></div><pre class="term-content" tabindex="0">${hasOutput?escapedOutput(r,stream):'<span class="dim">(empty)</span>'}</pre></div>${trunc?`<div class="stream-warning">${icon('info')}Output exceeded 256 KiB; only the latest captured bytes are available.</div>`:''}${incomplete&&stream==='stderr'?`<div class="stream-warning">${icon('info')}Output capture was incomplete; the displayed log may be missing data.</div>`:''}</div>`;
+  }
+  function renderDetail(){
+    const r=records.find(r=>r.id===selectedId);
+    const panel=document.getElementById('detail-panel');
+    if(!r){panel.innerHTML=`<div class="detail-fallback">${icon('inbox')}<strong>Select a request</strong><p>Choose an item in Inbox or History to inspect its details.</p></div>`;return;}
+    const command=r.kind==='command'; const isPending=r.status==='pending';
+    const stats=command ? `<div class="detail-section"><div class="detail-section-title"><h3>Execution result</h3><span class="tiny-muted">${r.status==='running'?'Still running':r.status==='pending'?'Awaiting approval':'Authoritative broker receipt'}</span></div><div class="result-grid"><div class="result-metric"><span class="meta-label">Exit code</span><div class="big-value ${r.exit===0?'ok':r.exit!==null&&r.exit!==undefined?'bad':''}">${r.exit===undefined||r.exit===null?'—':r.exit}</div></div><div class="result-metric"><span class="meta-label">Duration</span><div class="big-value">${esc(duration(r))}</div></div><div class="result-metric"><span class="meta-label">Outcome</span><div class="big-value ${r.status==='completed'&&r.exit===0?'ok':r.status==='running'?'warn':r.status==='completed'&&r.exit!==0||r.status==='failed'||r.status==='interrupted'?'bad':''}" style="font-size:15px;line-height:1.9">${r.status==='completed'?(r.exit===0?'Success':'Exit '+r.exit):esc(statusTitle(r))}</div></div></div>${r.signal?`<div class="kv-inline">Signal <code>${esc(r.signal)}</code></div>`:''}</div>`:'';
+    const details=command ? `<div class="detail-section"><div class="detail-section-title"><h3>Exact command</h3><button class="copy-button" type="button" data-copy="argv">${icon('copy')} Copy argv</button></div><div class="cmd-box"><span class="shell-symbol">$</span><code>${esc(commandLabel(r))}</code></div><div class="argument-note">Argument boundaries retained; display is for inspection, not execution.</div><div class="kv-inline"><span>Working directory</span><code>${esc(r.cwd)}</code></div><div class="kv-inline"><span>Reason</span><code>${esc(r.reason)}</code></div></div>${stats}${r.status==='pending'?'<div class="detail-section"><span class="tiny-muted">Output will be available once the command has executed.</span></div>':r.status==='running'?'<div class="detail-section"><span class="tiny-muted">Command is running. The retained result is not available yet.</span></div>':terminal(r,'stdout')+terminal(r,'stderr')}` : `<div class="detail-section"><div class="detail-section-title"><h3>Changed files</h3><span class="tiny-muted">${r.files?.length||0} files</span></div><div class="file-list">${(r.files||[]).map(f=>`<div class="file-line"><code>${esc(f.path)}</code><span class="diff-stat">+${f.plus}<span class="minus">−${f.minus}</span></span></div>`).join('')}</div></div><div class="detail-section"><div class="detail-section-title"><h3>Original patch diff</h3>${r.diff?`<button class="copy-button" type="button" data-copy="diff">${icon('copy')} Copy diff</button>`:''}</div><div class="terminal-block"><div class="terminal-top"><span class="terminal-title">${icon('file')}${r.diff?'unified diff · saved original':'diff unavailable'}</span>${r.diff?'<span class="tiny-muted">read-only</span>':''}</div>${r.diff?`<pre class="term-content" tabindex="0">${r.diff.split('\n').map(line=>`<span class="${line.startsWith('+')?'diff-plus':line.startsWith('-')?'diff-minus':line.startsWith('@@')?'diff-hunk':''}">${esc(line)}</span>`).join('\n')}</pre>`:'<pre class="term-content">Original diff was not retained for this historical request.</pre>'}</div></div>`;
+    const pendingActions=isPending?`<div class="action-area"><button class="action-button" type="button" data-action="reject">Reject…</button><button class="action-button approve" type="button" data-action="approve">Approve…</button></div>`:`<span class="tiny-muted">Read-only historical receipt</span>`;
+    panel.innerHTML=`<div class="detail-top"><div><div class="detail-eyebrow">${icon(command?'terminal':'file')} ${esc(r.kind)} request <span class="mini-divider"></span> ${isPending?'Inbox':'History'}</div><h2>${esc(r.title)}</h2><div class="detail-target">${icon('folder')} ${esc(r.workspace)} ${r.worktree?' / '+esc(r.worktree):''}</div></div><span class="detail-status ${r.status}">${r.status==='completed'&&r.exit!==0?icon('x'):r.status==='applied'||r.status==='completed'&&r.exit===0?icon('check'):icon('clock')}${esc(statusTitle(r))}</span></div><div class="meta-grid">${meta('Request ID',shorter(r.id),'code')}${meta('Created',dateTime(r.created))}${meta(r.status==='pending'?'Expires':r.status==='running'?'Started':'Resolved',dateTime(r.status==='pending'?r.expires:r.status==='running'?r.started:r.resolved))}${meta('Type',command?'Command':'Patch')}</div>${details}<div class="detail-footer"><div class="detail-hint">${isPending?'Demo actions update sample data only.':'Stored for 30 days from resolution.'}<br><button class="term-copy" type="button" data-copy="id">${icon('copy')} Copy request ID</button></div>${pendingActions}</div>`;
+  }
+  function render(){renderLists();renderDetail()}
+  function toast(message){const el=document.getElementById('toast');el.textContent=message;el.classList.add('open');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove('open'),2300);}
+  async function copyText(value){try{await navigator.clipboard.writeText(value);toast('Copied to clipboard')}catch{const ta=document.createElement('textarea');ta.value=value;ta.style.position='fixed';ta.style.opacity='0';document.body.append(ta);ta.select();try{document.execCommand('copy');toast('Copied to clipboard')}catch{toast('Clipboard unavailable')}ta.remove()}}
+  document.getElementById('type-filter').addEventListener('change',()=>{limit=6;renderLists()});
+  document.getElementById('workspace-filter').addEventListener('change',()=>{limit=6;renderLists()});
+  document.getElementById('requests-list').addEventListener('click',event=>{const more=event.target.closest('#show-more');if(more){limit+=6;renderLists();return}const btn=event.target.closest('.request-row');if(btn){selectedId=btn.dataset.id;render();if(window.innerWidth<=650)document.getElementById('detail-panel').scrollIntoView({behavior:'smooth',block:'start'});}});
+  document.getElementById('detail-panel').addEventListener('click',event=>{
+    const copy=event.target.closest('[data-copy]');const action=event.target.closest('[data-action]');const r=records.find(r=>r.id===selectedId);if(!r)return;
+    if(copy){const what=copy.dataset.copy;copyText(what==='id'?r.id:what==='argv'?JSON.stringify(r.argv):what==='diff'?r.diff??'':r[what]??'');return;}
+    if(action&&r.status==='pending'){modalAction=action.dataset.action;document.getElementById('modal-title').textContent=modalAction==='approve'?'Approve sample request?':'Reject sample request?';document.getElementById('modal-copy').textContent='This is a UI prototype. Confirmation only updates the local sample record; it never contacts C2C.';document.getElementById('modal-id').textContent=r.id;document.getElementById('modal-confirm').textContent=modalAction==='approve'?'Approve sample':'Reject sample';document.getElementById('modal-backdrop').classList.remove('hidden');document.getElementById('modal-cancel').focus()}
+  });
+  function closeModal(){modalAction=null;document.getElementById('modal-backdrop').classList.add('hidden')}
+  document.getElementById('modal-cancel').addEventListener('click',closeModal);
+  document.getElementById('modal-backdrop').addEventListener('click',e=>{if(e.target.id==='modal-backdrop')closeModal()});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
+  document.getElementById('modal-confirm').addEventListener('click',()=>{const r=records.find(r=>r.id===selectedId);if(!r||r.status!=='pending')return closeModal();r.status=modalAction==='reject'?'rejected':r.kind==='command'?'running':'applied';r.resolved= r.status==='running'?undefined:now.toISOString();if(r.status==='running')r.started=now.toISOString();closeModal();render();toast('Sample record updated · no broker action performed')});
+  document.getElementById('refresh').addEventListener('click',()=>{render();toast('Sample view refreshed')});
+  render();
+})();
+</script>
+</body>
+</html>
