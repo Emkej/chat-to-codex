@@ -9,6 +9,8 @@ class Element {
   get textContent(): string { return this.ownText + this.children.map(child => child.textContent).join(""); }
   set textContent(value: string) { this.ownText = value; this.children = []; }
   className = "";
+  attributes = new Map<string, string>();
+  setAttribute(name: string, value: string) { this.attributes.set(name, value); }
   value = "";
   disabled = false;
   children: Element[] = [];
@@ -16,7 +18,7 @@ class Element {
   addEventListener(name: string, handler: (...args: any[]) => unknown) { this.listeners.set(name, handler); }
   append(...children: Element[]) { this.children.push(...children); }
   replaceChildren(...children: Element[]) { this.children = children; }
-  querySelectorAll() { return this.children.filter(child => child.isButton); }
+  querySelectorAll(): Element[] { return this.children.flatMap(child => [...(child.isButton ? [child] : []), ...child.querySelectorAll()]); }
   isButton = false;
   scrollIntoView = vi.fn();
   focus = vi.fn();
@@ -27,7 +29,7 @@ const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 const fullPatch = (id: string, overrides: Record<string, unknown> = {}) => ({ kind: "patch", request_id: id, status: "pending", workspace_id: "ws", created_at: "2026-01-01T00:00:00Z", expires_at: "2026-01-01T01:00:00Z", files: [{ path: "file", action: "update", additions: 1, deletions: 0 }], file_lines: [0], diff: "--- a/file\n+++ b/file\n@@ -0,0 +1 @@\n+test\n", ...overrides });
 
 function setup(fetch: ReturnType<typeof vi.fn>, captureDocument?: (document: { hidden: boolean; fire(name: string): void }) => void, clock?: { setTimeout(fn: () => void, delay: number): number; clearTimeout(id: number): void }, confirm = () => true) {
-  const elements = Object.fromEntries(["pair", "manager", "logout", "status", "list", "detail", "error", "pair-form", "code", "refresh", "unknown", "unknown-list", "retry", "inbox", "detail-page", "back", "kind-filter"].map(id => [id, new Element()]));
+  const elements = Object.fromEntries(["pair", "manager", "logout", "status", "list", "detail", "error", "pair-form", "code", "refresh", "unknown", "unknown-list", "retry", "inbox", "detail-page", "back", "kind-filter", "workspace-filter", "filter-empty", "filter-all", "filter-patch", "filter-command"].map(id => [id, new Element()]));
   elements["kind-filter"].value = "all";
   const listeners = new Map<string, () => void>();
   const document = { hidden: false, getElementById: (id: string) => elements[id], createElement: (tag: string) => { const element = new Element(); element.isButton = tag === "button"; return element; }, addEventListener: (name: string, handler: () => void) => listeners.set(name, handler), fire: (name: string) => { listeners.get(name)?.(); } };
@@ -40,6 +42,25 @@ function setup(fetch: ReturnType<typeof vi.fn>, captureDocument?: (document: { h
 }
 
 describe("web manager browser lifecycle", () => {
+  it("filters requests with the segmented controls and keeps the selection after refresh", async () => {
+    const patch = { kind: "patch", status: "pending", request_id: "wr_" + "a".repeat(24), workspace_id: "ws", created_at: "2026-01-01T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", summary: { file_count: 0, files: [] } };
+    const command = { kind: "command", status: "pending", request_id: "cr_" + "b".repeat(24), workspace_id: "ws", created_at: "2026-01-01T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", summary: { executable: "pnpm", reason: "Run checks" } };
+    const fetch = vi.fn((url: string) => Promise.resolve(url === "/session" ? response({ patch_actions: true }) : response({ schema_version: 1, state: "ok", total_pending: 2, overflow: false, requests: [patch, command] })));
+    const elements = setup(fetch);
+    await flush();
+    elements["filter-command"].fire("click");
+    expect(elements["filter-command"].attributes.get("aria-pressed")).toBe("true");
+    expect(elements.list.children).toHaveLength(1);
+    expect(elements.list.children[0].children).toHaveLength(1);
+    expect(elements.list.children[0].textContent).toContain("pnpm");
+    await elements.refresh.fire("click");
+    expect(elements.list.children).toHaveLength(1);
+    expect(elements.list.children[0].textContent).toContain("pnpm");
+    elements["workspace-filter"].value = "other";
+    elements["workspace-filter"].fire("change");
+    expect(elements.list.children).toHaveLength(0);
+    expect(elements["filter-empty"].hidden).toBe(false);
+  });
   it("confirms an unreviewed inbox rejection without fetching the diff", async () => {
     const id = "wr_" + "a".repeat(24);
     const item = { kind: "patch", status: "pending", request_id: id, workspace_id: "ws", worktree_id: "tree", created_at: "2026-01-01T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", summary: { file_count: 0, files: [] } };

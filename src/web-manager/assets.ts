@@ -3,16 +3,12 @@ import { escapeTerminalText } from "../terminal/escape.js";
 export const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101419">
 <title>C2C Web Manager</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" type="image/png" href="/icon-192.png"><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
-<body><main><header><h1><img src="/icon-192.png" alt="" width="32" height="32"> C2C Web Manager</h1><button id="logout" hidden>Log out</button></header>
+<body><main><header class="app-header"><div class="top-line"><div class="brand"><img src="/icon-192.png" alt="" width="32" height="32"><span>CHAT TO CODEX <span class="app-name">/ WEB MANAGER</span></span></div><div class="top-actions"><span class="connected">● Connected</span><button id="refresh" type="button" aria-label="Refresh requests" title="Refresh">↻</button><button id="logout" hidden>Log out</button></div></div><div class="inbox-heading"><h1>Requests</h1><p>Review changes and manage pending approvals.</p></div></header>
 <section id="pair" hidden><h2>Connect this browser</h2><p>Enter the one-time code issued locally on your workstation.</p>
 <form id="pair-form"><label for="code">Pairing code</label><input id="code" required autocomplete="off" maxlength="32"><button>Connect</button></form></section>
-<section id="manager" hidden><section id="inbox"><div class="row"><h2>Inbox</h2><button id="refresh">Refresh</button></div><label for="kind-filter">Request type</label><select id="kind-filter"><option value="all">All</option><option value="patch">Patches</option><option value="command">Commands</option></select>
-<p id="status" role="status" aria-live="polite"></p><ul id="list"></ul><section id="unknown" hidden><h3>Unresolved outcomes</h3><ul id="unknown-list"></ul></section></section><section id="detail-page" hidden><div class="row"><button id="back">← Back</button><span>Request detail</span></div><section id="detail" aria-live="polite"></section></section></section>
+<section id="manager" hidden><section id="inbox"><div class="filter-row"><div class="filters" role="group" aria-label="Request type"><button id="filter-all" type="button" aria-pressed="true">All</button><button id="filter-patch" type="button" aria-pressed="false">Patches</button><button id="filter-command" type="button" aria-pressed="false">Commands</button></div><select id="workspace-filter" aria-label="Filter by workspace"><option value="">All projects</option></select></div><select id="kind-filter" hidden><option value="all">All</option><option value="patch">Patches</option><option value="command">Commands</option></select>
+<div class="inbox-content"><div class="section-head"><h2>◷ &nbsp; Inbox</h2><p id="status" role="status" aria-live="polite"></p></div><ul id="list"></ul><p id="filter-empty" hidden>No pending requests match your filters.</p><section id="unknown" hidden><h3>Unresolved outcomes</h3><ul id="unknown-list"></ul></section></div></section><section id="detail-page" hidden><div class="detail-header"><button id="back">← Back</button><span>Request details</span></div><section id="detail" aria-live="polite"></section></section></section>
 <p id="error" role="alert"></p><button id="retry" hidden>Retry connection</button></main></body></html>`;
-
-export const css = `:root{font-family:system-ui,sans-serif;color:#edf0f3;background:#101419;color-scheme:dark}*{box-sizing:border-box}body{margin:0}main{max-width:900px;margin:auto;padding:1rem 1rem calc(1rem + env(safe-area-inset-bottom))}header,.row{display:flex;align-items:center;justify-content:space-between;gap:1rem}h1{font-size:1.2rem}h2{font-size:1.15rem}section{margin:1rem 0}button,input,select{font:inherit;min-height:44px;padding:.65rem;border-radius:.6rem;border:1px solid #46505b}button{background:#334437;color:#edf4e7;cursor:pointer}button:disabled{background:#303b34;color:#a5b2aa;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #b7db94;outline-offset:2px}input,select{max-width:100%;background:#1c222b}label{display:block;margin-bottom:.4rem}ul{padding:0;list-style:none}li{margin:.6rem 0}li button{width:100%;text-align:left;background:#171c23;color:#edf0f3;overflow-wrap:anywhere;white-space:pre-line;line-height:1.6}pre{background:#10151b;border:1px solid #38414b;border-radius:.4rem;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto}#detail{overflow-wrap:anywhere}#detail button{margin:.25rem}#detail-page>.row{position:sticky;top:0;background:#101419;padding:.5rem 0;z-index:1}main:has(#detail-page:not([hidden]))>header{display:none}#error{color:#f0aa9b;overflow-wrap:anywhere}[hidden]{display:none!important}`;
-
-export const cardCss = `header h1{display:flex;align-items:center;gap:.4rem}.badge,.card-summary,.card-meta,.card-action{display:block}.badge{display:inline-block;color:#b7db94;background:#273a2d;border-radius:.3rem;padding:.2rem .5rem;font-size:.7rem;letter-spacing:.05em}.card-summary{font-weight:700;margin-top:.6rem}.card-meta{color:#aab5c1;font-size:.8rem;margin-top:.3rem}.card-action{color:#b7db94;font-weight:700;margin-top:.8rem}.quick-reject{margin-top:.35rem;text-align:center;background:#332729;color:#f0aa9b;border-color:#604044}`;
 
 export const javascript = `"use strict";
 const escapeTerminalText = ${escapeTerminalText.toString()};
@@ -25,22 +21,28 @@ let inboxItems = [], actionNotice = "";
 function canQuickReject(item) { return active && canAct && inboxItems.includes(item) && validItem(item) && item.kind === "patch" && Date.parse(item.expires_at) > Date.now() && !uncertain.has(item.request_id); }
 function renderList() {
   list.replaceChildren();
-  for (const item of inboxItems.filter(item => el("kind-filter").value === "all" || item.kind === el("kind-filter").value)) {
-    const li = document.createElement("li");
+  const matching = inboxItems.filter(item => (el("kind-filter").value === "all" || item.kind === el("kind-filter").value) && (!el("workspace-filter").value || item.workspace_id === el("workspace-filter").value));
+  el("filter-empty").hidden = inboxItems.length === 0 || matching.length > 0;
+  for (const item of matching) {
+    const li = document.createElement("li"); li.className = "request " + item.kind + " " + (item.kind === "patch" && canAct ? "has-reject" : "read-only");
     const files = item.kind === "patch" ? item.summary.file_count + " files · +" + item.summary.files.reduce((n, f) => n + f.additions, 0) + " / −" + item.summary.files.reduce((n, f) => n + f.deletions, 0) : item.summary.executable + " · " + item.summary.reason;
     const b = document.createElement("button");
     const badge = text("strong", item.kind.toUpperCase()); badge.className = "badge";
-    const summary = text("span", files); summary.className = "card-summary";
+    const summary = text("span", item.kind === "patch" ? (item.summary.files[0]?.path || "Patch request") : item.summary.executable); summary.className = "card-summary";
     const target = text("span", item.workspace_id + (item.worktree_id ? " / " + item.worktree_id : "")); target.className = "card-meta";
-    const expiry = text("span", item.request_id + " · expires " + item.expires_at); expiry.className = "card-meta";
-    const action = text("span", item.kind === "patch" ? "Review & Approve →" : "View details →"); action.className = "card-action";
-    b.append(badge, summary, target, expiry, action);
+    const expiry = text("span", files + " · Expires " + item.expires_at); expiry.className = "card-meta";
+    const identity = text("span", item.request_id); identity.className = "card-id";
+    const action = text("span", item.kind === "patch" ? (canAct ? "Review & Approve →" : "Review patch →") : "View details →"); action.className = "card-action";
+    b.append(badge, summary, target, expiry, identity, action);
     b.addEventListener("click", () => openDetail(item.request_id)); li.append(b);
     if (item.kind === "patch" && canAct) { const reject = text("button", "Reject"); reject.className = "quick-reject"; reject.disabled = !canQuickReject(item); reject.addEventListener("click", () => act(item, "reject", true)); li.append(reject); }
     list.append(li);
   }
 }
 el("kind-filter").addEventListener("change", renderList);
+el("workspace-filter").addEventListener("change", renderList);
+function updateWorkspaces() { const select = el("workspace-filter"), selected = select.value; const values = [...new Set(inboxItems.map(item => item.workspace_id).concat(selected ? [selected] : []))].sort(); const all = text("option", "All projects"); all.value = ""; select.replaceChildren(all); for (const value of values) { const option = text("option", value); option.value = value; select.append(option); } select.value = selected; }
+for (const kind of ["all", "patch", "command"]) el("filter-" + kind).addEventListener("click", () => { el("kind-filter").value = kind; for (const option of ["all", "patch", "command"]) el("filter-" + option).setAttribute("aria-pressed", String(option === kind)); renderList(); });
 let detailOpen = false, inboxScroll = 0, returnFocus = null;
 function enterDetail() { if (!detailOpen) { inboxScroll = window.scrollY; returnFocus = document.activeElement; history.pushState({c2cDetail:true}, "", location.pathname); detailOpen = true; inbox.hidden = true; detailPage.hidden = false; window.scrollTo(0, 0); } }
 function openDetail(id) { enterDetail(); return showDetail(id); }
@@ -61,7 +63,7 @@ async function request(path, options = {}) {
   } catch (e) { if (timedOut) throw new Error("Request timed out."); throw e; }
   finally { clearTimeout(timeout); parent?.removeEventListener("abort", cancel); }
 }
-function showSession(on) { if (active !== on) sessionEpoch++; active = on; pair.hidden = on; manager.hidden = !on; logout.hidden = !on; if (!on) { closeDetail(); inboxItems = []; actionNotice = ""; detailVersion++; selectedId = null; selectedPending = false; clearTimeout(timer); controller?.abort(); detailController?.abort(); selectedCheck?.abort(); uncertain.clear(); renderUnknown(); list.replaceChildren(); detail.replaceChildren(); } }
+function showSession(on) { if (active !== on) sessionEpoch++; active = on; pair.hidden = on; manager.hidden = !on; logout.hidden = !on; if (!on) { closeDetail(); inboxItems = []; actionNotice = ""; el("filter-empty").hidden = true; el("workspace-filter").value = ""; updateWorkspaces(); el("kind-filter").value = "all"; for (const kind of ["all", "patch", "command"]) el("filter-" + kind).setAttribute("aria-pressed", String(kind === "all")); detailVersion++; selectedId = null; selectedPending = false; clearTimeout(timer); controller?.abort(); detailController?.abort(); selectedCheck?.abort(); uncertain.clear(); renderUnknown(); list.replaceChildren(); detail.replaceChildren(); } }
 function text(tag, value, preserveNewlines = false) { const n = document.createElement(tag); n.textContent = escapeTerminalText(String(value), preserveNewlines); return n; }
 function renderUnknown() { unknown.hidden = uncertain.size === 0; unknownList.replaceChildren(); for (const id of uncertain.keys()) { const li = document.createElement("li"), button = text("button", "Check unknown outcome · " + id); button.addEventListener("click", () => { enterDetail(); return reconcile(id); }); li.append(button); unknownList.append(li); } }
 async function reconcile(id) { const epoch = sessionEpoch, version = ++detailVersion; selectedId = id; selectedPending = false; detailController?.abort(); selectedCheck?.abort(); const current = new AbortController(); detailController = current; detail.replaceChildren(text("p", "Checking " + id + "…")); try { const receipt = await request("/inbox/" + encodeURIComponent(id) + "?receipt=true", {signal:current.signal}); if (!active || epoch !== sessionEpoch) return; const expected = uncertain.get(id); if (!expected || !validDetail(receipt, id) || receipt.kind !== "patch" || receipt.workspace_id !== expected.workspace_id || receipt.worktree_id !== expected.worktree_id) throw new Error("Invalid receipt."); if (receipt.status !== "pending") { uncertain.delete(id); renderUnknown(); } if (version !== detailVersion) return; detail.replaceChildren(text("h2", "Patch · " + id), text("p", "Observed: " + receipt.status)); if (receipt.status === "pending") detail.append(text("p", "Outcome remains unknown — actions are disabled for this session.")); } catch { if (active && epoch === sessionEpoch && version === detailVersion) detail.replaceChildren(text("p", "Outcome unknown — receipt unavailable for " + id)); } finally { if (detailController === current) detailController = null; } }
@@ -162,7 +164,7 @@ function renderPatch(r) {
       segments.push(text("pre", segment, true));
     }
   }
-  files.forEach((f, i) => { const label = f.path + " · +" + f.additions + " −" + f.deletions; if (complete) { const button = text("button", label); button.addEventListener("click", () => segments[i].scrollIntoView({block:"start"})); detail.append(button); } else detail.append(text("p", label)); });
+  files.forEach((f, i) => { const label = f.path + " · +" + f.additions + " −" + f.deletions; if (complete) { const button = text("button", label); button.className = "file-link"; button.addEventListener("click", () => segments[i].scrollIntoView({block:"start"})); detail.append(button); } else detail.append(text("p", label)); });
   detail.append(text("h3", "Full diff"), text("p", "Control characters and backslashes are shown as escapes."));
   if (complete) { if (positions[0] > 0) detail.append(text("pre", lines.slice(0, positions[0]).join("\\n") + "\\n", true)); detail.append(...segments); }
   else detail.append(text("pre", typeof r.diff === "string" ? r.diff : "Full diff unavailable; request cannot be reviewed.", true));
@@ -177,9 +179,9 @@ async function refresh() {
     const data = await request("/inbox", {signal:controller.signal});
     if (!active || epoch !== sessionEpoch) return;
     if (!validInbox(data)) throw new Error("Incomplete inbox.");
-    inboxItems = data.requests; status.textContent = (actionNotice ? actionNotice + " " : "") + (data.total_pending === 0 ? "No pending requests." : data.total_pending + " pending" + (data.overflow ? " — showing first 100." : ".")); actionNotice = ""; renderList();
+    inboxItems = data.requests; status.textContent = (actionNotice ? actionNotice + " " : "") + (data.total_pending === 0 ? "No pending requests." : data.total_pending + " pending" + (data.overflow ? " — showing first 100." : ".")); actionNotice = ""; updateWorkspaces(); renderList();
     if (selectedId && selectedPending && !uncertain.has(selectedId) && !data.requests.some(item => item.request_id === selectedId)) void checkSelected(selectedId);
-  } catch (e) { if (active && epoch === sessionEpoch && e.name !== "AbortError") { inboxItems = []; list.replaceChildren(); detailVersion++; selectedId = null; selectedPending = false; detailController?.abort(); selectedCheck?.abort(); detail.replaceChildren(); status.textContent = "Inbox unavailable. " + e.message; } }
+  } catch (e) { if (active && epoch === sessionEpoch && e.name !== "AbortError") { inboxItems = []; list.replaceChildren(); el("filter-empty").hidden = true; detailVersion++; selectedId = null; selectedPending = false; detailController?.abort(); selectedCheck?.abort(); detail.replaceChildren(); status.textContent = "Inbox unavailable. " + e.message; } }
   finally { running = false; controller = null; if (active && !document.hidden) { if (queued) { queued = false; void refresh(); } else timer = setTimeout(refresh, 10000); } }
 }
 async function showDetail(id) {
@@ -188,9 +190,9 @@ async function showDetail(id) {
   detailController?.abort(); selectedCheck?.abort();
   const current = new AbortController(); detailController = current;
   detail.replaceChildren(text("p", "Loading request…"));
-  try { const r = await request("/inbox/" + encodeURIComponent(id), {signal:current.signal}); if (version !== detailVersion) return; if (!validDetail(r, id)) throw new Error("Invalid request."); selectedPending = r.status === "pending"; detail.replaceChildren(text("h2", r.kind + " · " + r.request_id), text("p", "Target: " + r.workspace_id + (r.worktree_id ? " / " + r.worktree_id : "") + " · " + r.status), text("p", "Expires: " + (r.expires_at || "unavailable")));
+  try { const r = await request("/inbox/" + encodeURIComponent(id), {signal:current.signal}); if (version !== detailVersion) return; if (!validDetail(r, id)) throw new Error("Invalid request."); selectedPending = r.status === "pending"; const kind = text("p", r.kind.toUpperCase()); kind.className = "detail-kind " + r.kind; const state = text("p", r.status); state.className = "detail-state"; const title = text("h2", r.kind === "patch" ? r.files[0].path : r.argv[0]); const target = text("p", "Target: " + r.workspace_id + (r.worktree_id ? " / " + r.worktree_id : "")); const identity = text("p", "Request ID: " + r.request_id); identity.className = "detail-identity"; const expiry = text("p", "Expires: " + (r.expires_at || "unavailable")); detail.replaceChildren(kind, state, title, target, identity, expiry);
     if (r.kind === "patch") { const complete = renderPatch(r);
-      if (canAct && r.status === "pending" && complete) for (const action of ["approve", "reject"]) { const button = text("button", action === "approve" ? "Approve" : "Reject"); button.disabled = uncertain.has(id); button.addEventListener("click", () => act(r, action)); detail.append(button); }
+      if (canAct && r.status === "pending" && complete) { const actions = document.createElement("div"); actions.className = "detail-actions"; for (const action of ["approve", "reject"]) { const button = text("button", action === "approve" ? "Approve" : "Reject"); button.setAttribute("data-action", action); button.disabled = uncertain.has(id); button.addEventListener("click", () => act(r, action)); actions.append(button); } detail.append(actions); }
       if (uncertain.has(id)) detail.append(text("p", "Outcome unknown — actions are disabled for this session.")); }
     else if (r.kind === "command") { detail.append(text("p", "Commands run with local-user privileges and are not sandboxed."), text("h3", "Arguments")); r.argv.forEach((arg, i) => detail.append(text("pre", "[" + i + "] " + arg))); detail.append(text("p", "Working directory: " + r.cwd), text("p", "Reason: " + r.reason)); }
   } catch (e) { if (version === detailVersion && e.name !== "AbortError") detail.replaceChildren(text("p", "Request unavailable. " + e.message)); }

@@ -7,3 +7,5 @@
 - The PNGs were generated from `/mnt/j/projects/chat-to-codex-gui/src-tauri/icons/icon.svg` at 192 and 512 pixels, visually inspected, and checked for PNG signature and dimensions in app tests.
 - `adb` was unavailable. Android Chrome installation and standalone launch remain unverified. Deployment was not authorized in this work invocation.
 - The owner authorized inclusion of the pre-existing CHANGE-015 and SPEC-002 rejection-only amendments on 2026-11-22.
+- Following the owner's visual feedback, the Inbox and detail were revised and visually inspected using synthetic data in isolated Chrome at 320, 390 and 1024 px. The 390 px [Inbox](visual-inbox.png) and [detail](visual-detail.png) captures retain the reviewed appearance. Command filtering, the absence of command mutation controls and browser Back were checked in the fixture; document widths matched viewport widths.
+- The subsequent `pnpm build` passed and `pnpm test` passed with 777 tests and one explicitly skipped WSL-only integration test. A preceding full run failed `web-manager-listener.test.ts` on `EADDRINUSE`; its focused retry and the subsequent full run passed.
