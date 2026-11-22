@@ -130,7 +130,7 @@ export class WriteRequestService {
 
   /** Reconcile expired requests and prune aged receipts before the broker serves reads. */
   async initialize(): Promise<void> {
-    await this.mutex.run(() => this.expireAndPruneLocked());
+    await this.mutex.run(async () => { await this.store.sweepHistoryIndex(); await this.expireAndPruneLocked(true); });
   }
 
   async createManualRequest(input: { workspaceId: string; worktreeId?: string; patch: string }): Promise<WriteRequestReceipt> {
@@ -300,7 +300,7 @@ export class WriteRequestService {
   }
 
   async visitHistory(budget: WriteReadBudget, visit: (record: WriteRequestRecord) => void): Promise<void> {
-    await this.store.visitObserved(budget, visit);
+    await this.store.visitHistory(budget, visit);
   }
 
   historyRevision(): number { return this.store.revision; }
@@ -397,20 +397,25 @@ export class WriteRequestService {
     throw failure;
   }
 
-  private async expireAndPruneLocked(): Promise<void> {
+  private async expireAndPruneLocked(rebuildIndex = false): Promise<void> {
     const now = this.now();
     const nowIso = new Date(now).toISOString();
     const cutoff = new Date(now - HISTORY_RETENTION_MS).toISOString();
     const candidates: string[] = [];
     await this.store.visitMaintenance(record => {
       if (terminalExpired(record, nowIso) || terminalReceiptPastRetention(record, cutoff)) candidates.push(record.id);
-    });
+    }, rebuildIndex);
     for (const [index, id] of candidates.entries()) {
       const record = this.store.get(id);
       if (!record) throw new WriteRequestError('WRITE_RECEIPT_PERSIST_FAILED', 'Write-request record disappeared during cleanup.');
       if (terminalExpired(record, nowIso)) {
         const expired = terminalRecord(record, "expired", record.expiresAt!, "WRITE_REQUEST_EXPIRED");
-        if (terminalReceiptPastRetention(expired, cutoff)) this.store.remove(record.id);
+        if (terminalReceiptPastRetention(expired, cutoff)) {
+          if (!this.store.remove(record.id)) {
+            const {patch: _discarded, ...withoutPatch} = expired;
+            this.store.update(withoutPatch);
+          }
+        }
         else this.store.update(expired);
       } else if (terminalReceiptPastRetention(record, cutoff)) {
         this.store.remove(record.id);

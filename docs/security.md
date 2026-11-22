@@ -186,6 +186,12 @@ returning a raw diff or command streams additionally requires explicit selection
 Reads are observational; cleanup is lazy during
 startup and lifecycle operations. The cutoff is not a deletion deadline:
 sensitive data may remain on disk indefinitely while the broker is idle or stopped.
+The derived owner-only history index also contains workspace identifiers and
+command executable/reason, but no patch, remaining arguments or output. Its
+entries are removed with their source and orphaned entries are swept on startup.
+When index cleanup is inaccessible, physical deletion is deferred until retry;
+expired patches remain ineligible for approval, and aged pending patch bodies
+are discarded even if their receipt must remain.
 
 **V1 limitation**: client registrations and token hashes are file-based rather
 than OS-keychain-based. Raw tokens are never written anywhere.

@@ -37,9 +37,11 @@ export class CommandRequestService {
   }
   async initialize(): Promise<void> {
     await this.mutex.run(async () => {
+      await this.options.store.sweepHistoryIndex();
       const running: CommandRecord[] = [];
       await this.options.store.visitObserved(new AbortController().signal, () => {}, record => {
         if (record.status === "running") running.push(record);
+        this.options.store.rememberHistory(record);
       });
       for (const record of running) {
         let termination: NonNullable<CommandRecord["result"]>["termination"] = "absent";
@@ -134,7 +136,7 @@ export class CommandRequestService {
     await this.options.store.visitObserved(budget.signal, () => budget.check(), record => {
       if (pinned && record.id === pinned.record.id) { sawPinned = true; visit(pinned.record); }
       else visit(record);
-    });
+    }, true);
     if ((this.blocked ? this.active : undefined) !== pinned || (pinned && !sawPinned)) {
       throw new CommandRequestError('INTERNAL_ERROR', 'Command history changed during observation.');
     }

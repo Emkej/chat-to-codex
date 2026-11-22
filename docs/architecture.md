@@ -152,8 +152,11 @@ failure pins running visibility and blocks further approvals in that process.
 Command reads never persist expiry or prune. Pending approval and ordinary/MCP
 terminal read windows are each sixty minutes; privileged local history has a
 separate 30-day eligibility window. The local admin history adapter scans both
-stores incrementally with one deadline, retains only a bounded metadata page,
-and does not hold the patch mutation mutex. Its selected detail explicitly opts
+stores incrementally with one deadline, caches body-free metadata proportional
+to the number of records, returns a bounded page, and does not hold the patch
+mutation mutex. A derived owner-only index accelerates cold reads; source files
+remain authoritative and stale or invalid entries fall back to them. See
+[the history index decision](adr/request-history-index.md). Its selected detail explicitly opts
 in to original patch or retained command tails; watch messages remain body-free.
 Patch and command startup and lifecycle operations clean aged records lazily;
 idle/stopped brokers can retain files indefinitely. Command initialization

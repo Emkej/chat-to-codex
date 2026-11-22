@@ -6,6 +6,7 @@ import { MAX_PATCH_BYTES } from "./patch.js";
 import { ensureDir, getStateDir } from "../config/paths.js";
 import { isTerminal, WriteRequestError, type WriteRequestRecord, type WriteRequestStatus } from "./types.js";
 import { storeVersion } from '../inbox/store-version.js';
+import { PersistentHistoryIndex, fullSourceStamp, sourceStamp, stampRecord } from '../inbox/persistent-history-index.js';
 
 type ReadControl = Pick<WriteReadBudget, 'check' | 'signal'>;
 
@@ -51,6 +52,7 @@ function decodeRecord(text: string, id: string): WriteRequestRecord {
 /** Atomic, owner-only JSON storage. Lifecycle and approval policy stay in the service. */
 export class WriteRequestStore {
   readonly directory: string;
+  private readonly historyIndex: PersistentHistoryIndex;
   revision = 0;
 
   historyVersion(check?: () => void): Promise<string> {
@@ -62,6 +64,7 @@ export class WriteRequestStore {
       const canonicalStateDir = fs.realpathSync.native(ensureDir(path.resolve(stateDir)));
       this.directory = ensureDir(path.join(canonicalStateDir, "write-requests"));
       fs.chmodSync(this.directory, 0o700);
+      this.historyIndex = new PersistentHistoryIndex(this.directory);
     } catch (error) {
       throw storageError(error);
     }
@@ -75,8 +78,9 @@ export class WriteRequestStore {
   create(record: WriteRequestRecord): void {
     const file = this.filePath(record.id);
     if (fs.existsSync(file)) throw storageError(new Error("Write request id already exists."));
-    this.writeAtomic(file, record, true);
+    const stamp = this.writeAtomic(file, record, true);
     this.changed();
+    this.historyIndex.save(record, stamp ?? '');
   }
 
   get(id: string): WriteRequestRecord | null {
@@ -99,13 +103,16 @@ export class WriteRequestStore {
       handle = await fs.promises.open(file, "r");
       budget.check();
       // JSON escaping can expand a 1 MiB patch sixfold; metadata is separately bounded.
-      if ((await handle.stat()).size > MAX_PATCH_BYTES * 6 + 1024 * 1024) {
+      const before = await handle.stat({bigint: true});
+      if (before.size > BigInt(MAX_PATCH_BYTES * 6 + 1024 * 1024)) {
         throw new Error("Write-request record exceeds the storage read limit.");
       }
       budget.check();
       const text = await handle.readFile({ encoding: "utf8", signal: budget.signal });
       budget.check();
-      return decodeRecord(text, id);
+      const after = await handle.stat({bigint: true});
+      if (sourceStamp(before) !== sourceStamp(after) || before.ctimeNs !== after.ctimeNs) throw new Error('Record changed while reading');
+      return stampRecord(decodeRecord(text, id), after);
     } catch (error) {
       budget.check();
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
@@ -120,7 +127,11 @@ export class WriteRequestStore {
     await this.visitRecords(budget, visit);
   }
 
-  private async visitRecords(budget: ReadControl, visit: (record: WriteRequestRecord) => void): Promise<void> {
+  async visitHistory(budget: ReadControl, visit: (record: WriteRequestRecord) => void): Promise<void> {
+    await this.visitRecords(budget, visit, true);
+  }
+
+  private async visitRecords(budget: ReadControl, visit: (record: WriteRequestRecord) => void, indexed = false): Promise<void> {
     budget.check();
     let directory: fs.Dir | undefined;
     try {
@@ -132,7 +143,7 @@ export class WriteRequestStore {
         budget.check();
         if (!entry) break;
         if (!entry.name.endsWith(".json")) continue;
-        await this.visitObservedFile(entry.name.slice(0, -5), budget, visit);
+        await this.visitObservedFile(entry.name.slice(0, -5), budget, visit, indexed);
       }
     } catch (error) {
       budget.check();
@@ -143,13 +154,15 @@ export class WriteRequestStore {
   }
 
   /** Lifecycle maintenance has no read deadline, but must yield between records. */
-  async visitMaintenance(visit: (record: WriteRequestRecord) => void): Promise<void> {
+  async visitMaintenance(visit: (record: WriteRequestRecord) => void, rebuildIndex = false): Promise<void> {
     const budget: ReadControl = {check() {}, signal: new AbortController().signal};
-    await this.visitRecords(budget, visit);
+    await this.visitRecords(budget, record => { visit(record); if (rebuildIndex) this.historyIndex.save(record); });
   }
 
-  private async visitObservedFile(id: string, budget: ReadControl, visit: (record: WriteRequestRecord) => void): Promise<void> {
-    const record = await this.getObserved(id, budget);
+  async sweepHistoryIndex(): Promise<void> { await this.historyIndex.sweep(); }
+
+  private async visitObservedFile(id: string, budget: ReadControl, visit: (record: WriteRequestRecord) => void, indexed: boolean): Promise<void> {
+    const record = (indexed ? await this.historyIndex.read(id, budget) as WriteRequestRecord | null : null) ?? await this.getObserved(id, budget);
     if (!record) throw storageError(new Error("Write-request record disappeared while observing."));
     budget.check();
     visit(record);
@@ -173,13 +186,15 @@ export class WriteRequestStore {
   update(record: WriteRequestRecord): void {
     const file = this.filePath(record.id);
     if (!fs.existsSync(file)) throw new WriteRequestError("WRITE_REQUEST_NOT_FOUND", "Write request was not found.");
-    this.writeAtomic(file, record, false);
+    const stamp = this.writeAtomic(file, record, false);
     this.changed();
+    this.historyIndex.save(record, stamp ?? '');
   }
 
   remove(id: string): boolean {
     const file = this.filePath(id);
     try {
+      if (!this.historyIndex.remove(id)) return false;
       fs.unlinkSync(file);
       this.changed();
       return true;
@@ -191,7 +206,7 @@ export class WriteRequestStore {
 
   private changed(): void { this.revision++; try { this.onChange?.(); } catch { /* Notification cannot change persistence outcome. */ } }
 
-  private writeAtomic(file: string, record: WriteRequestRecord, createOnly: boolean): void {
+  private writeAtomic(file: string, record: WriteRequestRecord, createOnly: boolean): string | undefined {
     const temp = path.join(this.directory, "." + record.id + "." + process.pid + "." + randomBytes(8).toString("hex") + ".tmp");
     let descriptor: number | undefined;
     try {
@@ -199,14 +214,17 @@ export class WriteRequestStore {
       fs.writeFileSync(descriptor, JSON.stringify(record, null, 2), "utf8");
       fs.fchmodSync(descriptor, 0o600);
       fs.fsyncSync(descriptor);
-      fs.closeSync(descriptor);
-      descriptor = undefined;
       if (createOnly) {
         fs.linkSync(temp, file);
         try { fs.unlinkSync(temp); } catch { /* persisted record is already complete */ }
       } else {
         fs.renameSync(temp, file);
       }
+      let stamp: string | undefined;
+      try { stamp = fullSourceStamp(fs.fstatSync(descriptor, {bigint: true})); } catch { /* derived index can fall back to the source */ }
+      try { fs.closeSync(descriptor); } catch { /* source was already published */ }
+      descriptor = undefined;
+      return stamp;
     } catch (error) {
       if (descriptor !== undefined) {
         try { fs.closeSync(descriptor); } catch { /* already closed */ }
