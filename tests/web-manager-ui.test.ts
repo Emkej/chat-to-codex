@@ -5,7 +5,10 @@ import { patchSections } from "../src/write-requests/patch.js";
 
 class Element {
   hidden = false;
-  textContent = "";
+  private ownText = "";
+  get textContent(): string { return this.ownText + this.children.map(child => child.textContent).join(""); }
+  set textContent(value: string) { this.ownText = value; this.children = []; }
+  className = "";
   value = "";
   disabled = false;
   children: Element[] = [];
@@ -16,6 +19,7 @@ class Element {
   querySelectorAll() { return this.children.filter(child => child.isButton); }
   isButton = false;
   scrollIntoView = vi.fn();
+  focus = vi.fn();
   fire(name: string, ...args: any[]) { return this.listeners.get(name)?.(...args); }
 }
 const response = (body: unknown, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
@@ -23,15 +27,33 @@ const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 const fullPatch = (id: string, overrides: Record<string, unknown> = {}) => ({ kind: "patch", request_id: id, status: "pending", workspace_id: "ws", created_at: "2026-01-01T00:00:00Z", expires_at: "2026-01-01T01:00:00Z", files: [{ path: "file", action: "update", additions: 1, deletions: 0 }], file_lines: [0], diff: "--- a/file\n+++ b/file\n@@ -0,0 +1 @@\n+test\n", ...overrides });
 
 function setup(fetch: ReturnType<typeof vi.fn>, captureDocument?: (document: { hidden: boolean; fire(name: string): void }) => void, clock?: { setTimeout(fn: () => void, delay: number): number; clearTimeout(id: number): void }) {
-  const elements = Object.fromEntries(["pair", "manager", "logout", "status", "list", "detail", "error", "pair-form", "code", "refresh", "unknown", "unknown-list", "retry"].map(id => [id, new Element()]));
+  const elements = Object.fromEntries(["pair", "manager", "logout", "status", "list", "detail", "error", "pair-form", "code", "refresh", "unknown", "unknown-list", "retry", "inbox", "detail-page", "back", "kind-filter"].map(id => [id, new Element()]));
+  elements["kind-filter"].value = "all";
   const listeners = new Map<string, () => void>();
   const document = { hidden: false, getElementById: (id: string) => elements[id], createElement: (tag: string) => { const element = new Element(); element.isButton = tag === "button"; return element; }, addEventListener: (name: string, handler: () => void) => listeners.set(name, handler), fire: (name: string) => { listeners.get(name)?.(); } };
   captureDocument?.(document);
-  vm.runInNewContext(javascript, { document, fetch, AbortController, setTimeout: clock?.setTimeout ?? vi.fn(() => 1), clearTimeout: clock?.clearTimeout ?? vi.fn(), crypto: { randomUUID: () => "test" }, confirm: () => true });
+  const windowListeners = new Map<string, () => void>();
+  const window = { scrollY: 0, scrollTo: vi.fn(), addEventListener: (name: string, handler: () => void) => windowListeners.set(name, handler) };
+  const history = { pushState: vi.fn(), back: () => windowListeners.get("popstate")?.() };
+  vm.runInNewContext(javascript, { document, window, history, location: { pathname: "/" }, fetch, AbortController, setTimeout: clock?.setTimeout ?? vi.fn(() => 1), clearTimeout: clock?.clearTimeout ?? vi.fn(), crypto: { randomUUID: () => "test" }, confirm: () => true });
   return elements;
 }
 
 describe("web manager browser lifecycle", () => {
+  it("returns from detail to the inbox using the back control", async () => {
+    const id = "wr_" + "a".repeat(24);
+    const item = { kind: "patch", status: "pending", request_id: id, workspace_id: "ws", created_at: "2026-01-01T00:00:00Z", expires_at: "2026-01-01T01:00:00Z", summary: { file_count: 0, files: [] } };
+    const fetch = vi.fn((url: string) => Promise.resolve(url === "/session" ? response({ patch_actions: false }) : url === "/inbox" ? response({ schema_version: 1, state: "ok", total_pending: 1, overflow: false, requests: [item] }) : response(fullPatch(id))));
+    const elements = setup(fetch);
+    await flush();
+    await elements.list.children[0].children[0].fire("click");
+    expect(elements.inbox.hidden).toBe(true);
+    expect(elements["detail-page"].hidden).toBe(false);
+    elements.back.fire("click");
+    expect(elements.inbox.hidden).toBe(false);
+    expect(elements["detail-page"].hidden).toBe(true);
+    expect(elements.refresh.focus).toHaveBeenCalledOnce();
+  });
   it("keeps a successful receipt visible after the pending list refreshes", async () => {
     const id = "wr_" + "a".repeat(24);
     const item = { kind: "patch", status: "pending", request_id: id, workspace_id: "ws", created_at: "2026-01-01T00:00:00Z", expires_at: "2026-01-01T01:00:00Z", summary: { file_count: 0, files: [] } };

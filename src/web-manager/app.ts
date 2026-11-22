@@ -1,7 +1,7 @@
 import express from "express";
 import { SESSION_TTL_MS, type WebSessions } from "./sessions.js";
 import type { WebObservation } from "./observation.js";
-import { html, css, javascript } from "./assets.js";
+import { html, css, cardCss, javascript } from "./assets.js";
 import type { WebPatchActions } from "./actions.js";
 
 const COOKIE = "c2c_web_session";
@@ -38,7 +38,7 @@ export function createWebManagerApp(origin: string, sessions: WebSessions, obser
     next();
   });
   app.get("/", (_req, res) => { res.type("html").send(html); });
-  app.get("/style.css", (_req, res) => { res.type("css").send(css); });
+  app.get("/style.css", (_req, res) => { res.type("css").send(css + cardCss); });
   app.get("/app.js", (_req, res) => { res.type("js").send(javascript); });
   app.use(express.json({ limit: "1kb", strict: true }));
   const token = (header: string | undefined): string => {

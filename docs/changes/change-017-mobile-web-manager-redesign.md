@@ -54,6 +54,12 @@ The HTML is a **visual/interaction fixture**, not an implementation or an author
 
 ## 6. Implementation slices and verification
 
+**Owner outcome:** A secure, compact mobile Inbox with reviewed approval, confirmed quick rejection, and installable branding.
+
+**Execution:** `/home/emkej/projects/chat-to-codex`, `main`, starting HEAD `78b1370cb95fe6e994ac807ef1c93fdf7afe6df2`; continuation runs 0, compactions 0, failed validations 2 (both repaired during S1), owner decisions 0. Dirty-path tracker: `/home/emkej/.codex/workflows/scripts/track_dirty_paths.py`; manifest: `docs/verification/artifacts/change-017/task-ownership.json`. Baseline: Node 24.22.1, pnpm 11.24.0; focused UI, app and action tests passed (38 tests). Android installation remains a required real-device gate.
+
+**Ledger:** S1 Completed; S2 In progress; S3 Planned; S4 Planned. S1: `pnpm typecheck` and the UI, app, actions, observation, listener and sessions Vitest files passed; headless Chrome fixture visually inspected at 500 px for Inbox and detail. Narrower mobile, Android navigation and end-to-end acceptance remain in S4. S2 must confirm an exact pending item without fetching its diff, fail closed on stale data, and preserve one-use and same-ID uncertainty protections. Validate each slice against its requirements and focused tests; S4 includes the full relevant regression suite and real Android Chrome smoke.
+
 1. **S1 — Mobile UI:** Rework only the existing static HTML/CSS/JS to the Compact/Familiar Inbox and fullscreen detail. Keep pairing, logout, command detail and uncertain-outcome flows intact.
 2. **S2 — Quick Reject:** Add list confirmation, backend-safe existing dispatch, and regression tests for pending/stale/expired/unauthorized/duplicate/unknown-outcome states. Full diff remains mandatory for Approve.
 3. **S3 — Brand/PWA:** Generate web icon variants from approved SVG, add manifest/routes/metadata, respect private origin and API cache/CSP rules, no service worker.

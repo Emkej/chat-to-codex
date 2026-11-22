@@ -6,11 +6,13 @@ export const html = `<!doctype html>
 <body><main><header><h1>C2C Web Manager</h1><button id="logout" hidden>Log out</button></header>
 <section id="pair" hidden><h2>Connect this browser</h2><p>Enter the one-time code issued locally on your workstation.</p>
 <form id="pair-form"><label for="code">Pairing code</label><input id="code" required autocomplete="off" maxlength="32"><button>Connect</button></form></section>
-<section id="manager" hidden><div class="row"><h2>Pending requests</h2><button id="refresh">Refresh</button></div>
-<p id="status" role="status" aria-live="polite"></p><ul id="list"></ul><section id="unknown" hidden><h3>Unresolved outcomes</h3><ul id="unknown-list"></ul></section><section id="detail" aria-live="polite"></section></section>
+<section id="manager" hidden><section id="inbox"><div class="row"><h2>Inbox</h2><button id="refresh">Refresh</button></div><label for="kind-filter">Request type</label><select id="kind-filter"><option value="all">All</option><option value="patch">Patches</option><option value="command">Commands</option></select>
+<p id="status" role="status" aria-live="polite"></p><ul id="list"></ul><section id="unknown" hidden><h3>Unresolved outcomes</h3><ul id="unknown-list"></ul></section></section><section id="detail-page" hidden><div class="row"><button id="back">← Back</button><span>Request detail</span></div><section id="detail" aria-live="polite"></section></section></section>
 <p id="error" role="alert"></p><button id="retry" hidden>Retry connection</button></main></body></html>`;
 
-export const css = `:root{font-family:system-ui,sans-serif;color:#18232d;background:#f3f6f7}*{box-sizing:border-box}body{margin:0}main{max-width:900px;margin:auto;padding:1rem}header,.row{display:flex;align-items:center;justify-content:space-between;gap:1rem}h1{font-size:1.45rem}h2{font-size:1.15rem}section{margin:1rem 0}button,input{font:inherit;padding:.65rem;border-radius:.45rem;border:1px solid #71818b}button{background:#164e63;color:white;cursor:pointer}button:disabled{background:#d4dce0;color:#44545c;cursor:not-allowed}button:focus-visible,input:focus-visible{outline:3px solid #e9a23b;outline-offset:2px}input{max-width:100%}label{display:block;margin-bottom:.4rem}ul{padding:0;list-style:none}li{margin:.5rem 0}li button{width:100%;text-align:left;background:white;color:#18232d;overflow-wrap:anywhere}pre{background:#fff;border:1px solid #b7c6cc;border-radius:.4rem;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto}#detail{border-top:1px solid #b7c6cc}#error{color:#a32020;overflow-wrap:anywhere}[hidden]{display:none!important}`;
+export const css = `:root{font-family:system-ui,sans-serif;color:#edf0f3;background:#101419;color-scheme:dark}*{box-sizing:border-box}body{margin:0}main{max-width:900px;margin:auto;padding:1rem 1rem calc(1rem + env(safe-area-inset-bottom))}header,.row{display:flex;align-items:center;justify-content:space-between;gap:1rem}h1{font-size:1.2rem}h2{font-size:1.15rem}section{margin:1rem 0}button,input,select{font:inherit;min-height:44px;padding:.65rem;border-radius:.6rem;border:1px solid #46505b}button{background:#334437;color:#edf4e7;cursor:pointer}button:disabled{background:#303b34;color:#a5b2aa;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #b7db94;outline-offset:2px}input,select{max-width:100%;background:#1c222b}label{display:block;margin-bottom:.4rem}ul{padding:0;list-style:none}li{margin:.6rem 0}li button{width:100%;text-align:left;background:#171c23;color:#edf0f3;overflow-wrap:anywhere;white-space:pre-line;line-height:1.6}pre{background:#10151b;border:1px solid #38414b;border-radius:.4rem;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto}#detail{overflow-wrap:anywhere}#detail button{margin:.25rem}#detail-page>.row{position:sticky;top:0;background:#101419;padding:.5rem 0;z-index:1}main:has(#detail-page:not([hidden]))>header{display:none}#error{color:#f0aa9b;overflow-wrap:anywhere}[hidden]{display:none!important}`;
+
+export const cardCss = `.badge,.card-summary,.card-meta,.card-action{display:block}.badge{display:inline-block;color:#b7db94;background:#273a2d;border-radius:.3rem;padding:.2rem .5rem;font-size:.7rem;letter-spacing:.05em}.card-summary{font-weight:700;margin-top:.6rem}.card-meta{color:#aab5c1;font-size:.8rem;margin-top:.3rem}.card-action{color:#b7db94;font-weight:700;margin-top:.8rem}`;
 
 export const javascript = `"use strict";
 const escapeTerminalText = ${escapeTerminalText.toString()};
@@ -18,6 +20,30 @@ const el = id => document.getElementById(id);
 const pair = el("pair"), manager = el("manager"), logout = el("logout"), status = el("status"), list = el("list"), detail = el("detail"), error = el("error"), unknown = el("unknown"), unknownList = el("unknown-list");
 let active = false, canAct = false, running = false, queued = false, timer = null, controller = null, detailController = null, selectedCheck = null, detailVersion = 0, sessionEpoch = 0, selectedId = null, selectedPending = false;
 const uncertain = new Map();
+const inbox = el("inbox"), detailPage = el("detail-page");
+let inboxItems = [];
+function renderList() {
+  list.replaceChildren();
+  for (const item of inboxItems.filter(item => el("kind-filter").value === "all" || item.kind === el("kind-filter").value)) {
+    const li = document.createElement("li");
+    const files = item.kind === "patch" ? item.summary.file_count + " files · +" + item.summary.files.reduce((n, f) => n + f.additions, 0) + " / −" + item.summary.files.reduce((n, f) => n + f.deletions, 0) : item.summary.executable + " · " + item.summary.reason;
+    const b = document.createElement("button");
+    const badge = text("strong", item.kind.toUpperCase()); badge.className = "badge";
+    const summary = text("span", files); summary.className = "card-summary";
+    const target = text("span", item.workspace_id + (item.worktree_id ? " / " + item.worktree_id : "")); target.className = "card-meta";
+    const expiry = text("span", item.request_id + " · expires " + item.expires_at); expiry.className = "card-meta";
+    const action = text("span", item.kind === "patch" ? "Review & Approve →" : "View details →"); action.className = "card-action";
+    b.append(badge, summary, target, expiry, action);
+    b.addEventListener("click", () => openDetail(item.request_id)); li.append(b); list.append(li);
+  }
+}
+el("kind-filter").addEventListener("change", renderList);
+let detailOpen = false, inboxScroll = 0, returnFocus = null;
+function enterDetail() { if (!detailOpen) { inboxScroll = window.scrollY; returnFocus = document.activeElement; history.pushState({c2cDetail:true}, "", location.pathname); detailOpen = true; inbox.hidden = true; detailPage.hidden = false; window.scrollTo(0, 0); } }
+function openDetail(id) { enterDetail(); return showDetail(id); }
+function closeDetail() { if (!detailOpen) return; detailOpen = false; inbox.hidden = false; detailPage.hidden = true; detailVersion++; selectedId = null; selectedPending = false; detailController?.abort(); selectedCheck?.abort(); window.scrollTo(0, inboxScroll); (returnFocus?.isConnected ? returnFocus : el("refresh")).focus(); }
+el("back").addEventListener("click", () => { if (detailOpen) history.back(); });
+window.addEventListener("popstate", () => closeDetail());
 const headers = {"Content-Type":"application/json", "X-C2C-CSRF":"1"};
 async function request(path, options = {}) {
   const epoch = sessionEpoch, current = new AbortController(), parent = options.signal;
@@ -32,9 +58,9 @@ async function request(path, options = {}) {
   } catch (e) { if (timedOut) throw new Error("Request timed out."); throw e; }
   finally { clearTimeout(timeout); parent?.removeEventListener("abort", cancel); }
 }
-function showSession(on) { if (active !== on) sessionEpoch++; active = on; pair.hidden = on; manager.hidden = !on; logout.hidden = !on; if (!on) { detailVersion++; selectedId = null; selectedPending = false; clearTimeout(timer); controller?.abort(); detailController?.abort(); selectedCheck?.abort(); uncertain.clear(); renderUnknown(); list.replaceChildren(); detail.replaceChildren(); } }
+function showSession(on) { if (active !== on) sessionEpoch++; active = on; pair.hidden = on; manager.hidden = !on; logout.hidden = !on; if (!on) { closeDetail(); inboxItems = []; detailVersion++; selectedId = null; selectedPending = false; clearTimeout(timer); controller?.abort(); detailController?.abort(); selectedCheck?.abort(); uncertain.clear(); renderUnknown(); list.replaceChildren(); detail.replaceChildren(); } }
 function text(tag, value, preserveNewlines = false) { const n = document.createElement(tag); n.textContent = escapeTerminalText(String(value), preserveNewlines); return n; }
-function renderUnknown() { unknown.hidden = uncertain.size === 0; unknownList.replaceChildren(); for (const id of uncertain.keys()) { const li = document.createElement("li"), button = text("button", "Check unknown outcome · " + id); button.addEventListener("click", () => reconcile(id)); li.append(button); unknownList.append(li); } }
+function renderUnknown() { unknown.hidden = uncertain.size === 0; unknownList.replaceChildren(); for (const id of uncertain.keys()) { const li = document.createElement("li"), button = text("button", "Check unknown outcome · " + id); button.addEventListener("click", () => { enterDetail(); return reconcile(id); }); li.append(button); unknownList.append(li); } }
 async function reconcile(id) { const epoch = sessionEpoch, version = ++detailVersion; selectedId = id; selectedPending = false; detailController?.abort(); selectedCheck?.abort(); const current = new AbortController(); detailController = current; detail.replaceChildren(text("p", "Checking " + id + "…")); try { const receipt = await request("/inbox/" + encodeURIComponent(id) + "?receipt=true", {signal:current.signal}); if (!active || epoch !== sessionEpoch) return; const expected = uncertain.get(id); if (!expected || !validDetail(receipt, id) || receipt.kind !== "patch" || receipt.workspace_id !== expected.workspace_id || receipt.worktree_id !== expected.worktree_id) throw new Error("Invalid receipt."); if (receipt.status !== "pending") { uncertain.delete(id); renderUnknown(); } if (version !== detailVersion) return; detail.replaceChildren(text("h2", "Patch · " + id), text("p", "Observed: " + receipt.status)); if (receipt.status === "pending") detail.append(text("p", "Outcome remains unknown — actions are disabled for this session.")); } catch { if (active && epoch === sessionEpoch && version === detailVersion) detail.replaceChildren(text("p", "Outcome unknown — receipt unavailable for " + id)); } finally { if (detailController === current) detailController = null; } }
 function validItem(item) {
   if (!item || item.status !== "pending" || !["patch", "command"].includes(item.kind) || typeof item.request_id !== "string" || !/^(wr|cr)_[a-f0-9]{24}$/.test(item.request_id) ||
@@ -148,10 +174,9 @@ async function refresh() {
     const data = await request("/inbox", {signal:controller.signal});
     if (!active || epoch !== sessionEpoch) return;
     if (!validInbox(data)) throw new Error("Incomplete inbox.");
-    list.replaceChildren(); status.textContent = data.total_pending === 0 ? "No pending requests." : data.total_pending + " pending" + (data.overflow ? " — showing first 100." : ".");
-    for (const item of data.requests) { const li = document.createElement("li"); const files = item.kind === "patch" ? " · " + item.summary.file_count + " files: " + item.summary.files.map(f => f.path + " (+" + f.additions + " −" + f.deletions + ")").join(", ") : ""; const b = text("button", item.kind + " · " + item.workspace_id + (item.worktree_id ? " / " + item.worktree_id : "") + " · " + item.request_id + " · created " + item.created_at + " · expires " + item.expires_at + files); b.addEventListener("click", () => showDetail(item.request_id)); li.append(b); list.append(li); }
+    inboxItems = data.requests; status.textContent = data.total_pending === 0 ? "No pending requests." : data.total_pending + " pending" + (data.overflow ? " — showing first 100." : "."); renderList();
     if (selectedId && selectedPending && !uncertain.has(selectedId) && !data.requests.some(item => item.request_id === selectedId)) void checkSelected(selectedId);
-  } catch (e) { if (active && epoch === sessionEpoch && e.name !== "AbortError") { list.replaceChildren(); detailVersion++; selectedId = null; selectedPending = false; detailController?.abort(); selectedCheck?.abort(); detail.replaceChildren(); status.textContent = "Inbox unavailable. " + e.message; } }
+  } catch (e) { if (active && epoch === sessionEpoch && e.name !== "AbortError") { inboxItems = []; list.replaceChildren(); detailVersion++; selectedId = null; selectedPending = false; detailController?.abort(); selectedCheck?.abort(); detail.replaceChildren(); status.textContent = "Inbox unavailable. " + e.message; } }
   finally { running = false; controller = null; if (active && !document.hidden) { if (queued) { queued = false; void refresh(); } else timer = setTimeout(refresh, 10000); } }
 }
 async function showDetail(id) {
