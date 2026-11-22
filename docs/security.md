@@ -2,6 +2,15 @@
 
 ## Trust boundaries
 
+The desktop inbox is a local client of the existing broker. Its fixed WSL CLI
+operations validate request and installation IDs; the broker's admin token stays
+in WSL. Notifications contain no request payload, paths, output or token.
+An explicit notification action may approve or reject its exact request without
+showing the full content, as documented in the [notification actions decision](adr/notification-direct-actions.md).
+A desktop-tracked command remains tracked until an authoritative terminal
+receipt is observed and Windows accepts a notification, or a non-execution
+outcome is confirmed. A missing receipt is never completion.
+
 ```
 OAuth authorization  →  C2C installation (one Claude connector)
 Local capability     →  workspace / Codex session

@@ -68,6 +68,14 @@
 
 ## Request lifecycles
 
+**Desktop inbox transport**: the Windows client keeps one `c2c watch
+--include-identity --json` process subscribed to the broker's authenticated
+loopback invalidations. Each ready or change triggers a bounded, identity-checked
+inbox observation; events contain no request data and are not a durable log.
+The Windows client checks that the selected WSL distribution is running before
+each invocation and does not start or recover the broker. A watch can keep WSL
+running, and the accepted check-to-exec race can exceptionally wake it.
+
 **MCP call**: remote MCP client → tunnel (https) → broker `/mcp` → bearer
 middleware (401/403) → stateless StreamableHTTP transport → broker target
 resolver (`workspace` + optional opaque `worktree`) → workspace layer (path
