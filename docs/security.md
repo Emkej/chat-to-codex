@@ -11,6 +11,13 @@ A desktop-tracked command remains tracked until an authoritative terminal
 receipt is observed and Windows accepts a notification, or a non-execution
 outcome is confirmed. A missing receipt is never completion.
 
+The experimental web manager uses a separate loopback listener and independent
+web sessions. Its configured private route has been checked with an isolated
+broker, including Android review and source filtering. Individual patch actions
+are available only with the configured private forward and writer service; the
+live installed broker has not yet been upgraded. Web command actions are not
+supported. See [the operator and gate notes](web-manager.md).
+
 ```
 OAuth authorization  →  C2C installation (one Claude connector)
 Local capability     →  workspace / Codex session

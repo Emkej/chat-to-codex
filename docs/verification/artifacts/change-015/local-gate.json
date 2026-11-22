@@ -1,0 +1,26 @@
+{
+  "date": "2026-11-22",
+  "base_head": "ce5d524ef6bb1b358b1bf2cc57f3d96d83b2d382",
+  "scope": "Uncommitted CHANGE-015 local implementation; network and activation gates deferred",
+  "checks": [
+    {
+      "command": "pnpm exec vitest run tests/web-manager-ui.test.ts tests/web-manager-actions.test.ts tests/web-manager-app.test.ts tests/web-manager-broker.test.ts tests/web-manager-cli.test.ts tests/web-manager-listener.test.ts tests/web-manager-observation.test.ts tests/web-manager-sessions.test.ts tests/write-requests.test.ts tests/write-request-observation.test.ts tests/write-request-observation-admin.test.ts tests/write-request-admin.test.ts tests/command-broker.test.ts tests/inbox.test.ts tests/pairing.test.ts",
+      "status": "passed", "files": 15, "tests": 148, "duration_seconds": 11.328
+    },
+    { "command": "pnpm typecheck", "status": "passed", "duration_seconds": 3.576 },
+    { "command": "pnpm build", "status": "passed", "duration_seconds": 3.927 },
+    { "command": "git diff --check", "status": "passed", "duration_seconds": 0.035 }
+  ],
+  "followup_checks": [
+    { "command": "pnpm exec vitest run tests/web-manager-ui.test.ts tests/web-manager-actions.test.ts tests/web-manager-app.test.ts tests/web-manager-broker.test.ts tests/web-manager-cli.test.ts tests/web-manager-listener.test.ts tests/web-manager-observation.test.ts tests/web-manager-sessions.test.ts tests/web-manager-ssh-forward.test.ts tests/write-requests.test.ts tests/write-request-observation.test.ts tests/write-request-observation-admin.test.ts tests/write-request-admin.test.ts tests/command-broker.test.ts tests/inbox.test.ts tests/pairing.test.ts tests/broker-daemon.test.ts tests/broker.test.ts", "status": "passed", "files": 18, "tests": 181, "duration_seconds": 11.16 },
+    { "command": "pnpm typecheck", "status": "passed" },
+    { "command": "pnpm build", "status": "passed" },
+    { "command": "git diff --check", "status": "passed" },
+    { "command": "Repeat the same 18-suite Vitest selection after S2 broker wiring, followed by pnpm typecheck and pnpm build", "status": "passed", "files": 18, "tests": 182, "duration_seconds": 10.55 },
+    { "command": "Repeat the same 18-suite Vitest selection after the receipt display change", "status": "passed", "files": 18, "tests": 183, "duration_seconds": 11.14 },
+    { "command": "pnpm test", "status": "failed", "files_failed": 3, "tests_passed": 714, "tests_failed": 3, "evidence": "local-validation.md" },
+    { "command": "pnpm exec vitest run --maxWorkers=1", "status": "passed", "files": 70, "tests": 717, "duration_seconds": 94.29 },
+    { "command": "pnpm typecheck; pnpm build; git diff --check", "status": "passed" }
+  ],
+  "not_verified": ["Production deployment and acceptance", "Parallel full-suite reliability"]
+}

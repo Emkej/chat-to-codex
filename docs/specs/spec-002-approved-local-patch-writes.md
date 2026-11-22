@@ -7,6 +7,8 @@
 **Scope:** Safe text patch writes, host-confirmation compatibility PoC, local approval fallback, write-request receipts, post-apply verification, minimum CLI/admin/MCP integration<br>
 **Related canonical docs:** `docs/architecture.md`, `docs/security.md`, `docs/protocol.md`, `docs/local-e2e.md`, `docs/multi-workspace.md`, `skill/SKILL.md`
 
+**CHANGE-015 amendment (2026-11-22):** In addition to local CLI/admin approval, an authenticated operator may explicitly approve or reject one reviewed patch through the private web manager after CHANGE-015's private HTTPS, ACL, session, origin-isolation and S1 security gates pass. This exception does not authorize MCP/OAuth clients or remote access to `/admin`, automatic or bulk approval, or any command approval. The broker's existing write service remains the sole authority for pending-state checks, serialization, revalidation, application and receipts. Until those gates pass, web patch actions must remain disabled.
+
 ## 1. Summary
 
 C2C is currently read-only through MCP.

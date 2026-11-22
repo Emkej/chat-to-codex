@@ -1,11 +1,11 @@
 # CHANGE-015: Private Mobile Web Manager for C2C
 
-- **Status:** Draft — design review and local feasibility gate required; implementation not authorized
+- **Status:** Implemented and verified with an isolated broker; production activation remains separate
 - **Date:** 2026-11-22
 - **Project:** `chat-to-codex` (broker and management web); related but independent Windows Tauri GUI
 - **Number:** `015` (next available local CHANGE number verified on 2026-11-22)
 - **Authority:** Existing broker-owned request services and admin security boundary; SPEC-002 and SPEC-004 remain authoritative until explicitly amended
-- **Related:** CHANGE-014 Windows inbox/notification plan (local document is an uncommitted draft; GUI implementation status not established)
+- **Related:** CHANGE-014 shared inbox and Windows notifications (integrated in `main`)
 
 ## 1. Problem and outcome
 
@@ -41,7 +41,7 @@ Local `chat-to-codex` checkout inspected on 2026-11-22: `main` at `385e1c9`, no 
 
 ### Authorization-policy gate and deferred command actions
 
-**Patch approve/reject (S2) is blocked** until the authorized project decision updates SPEC-002's local-approval policy to explicitly permit an authenticated operator on a private web origin. This does **not** grant approval to MCP/OAuth clients or expose `/admin` remotely. Successful technical/security tests alone cannot supersede SPEC-002.
+**Patch approve/reject (S2) is authorized by the 2026-11-22 SPEC-002 amendment** after the S0/S1 private-network and security gates. Following private route and Android read-only checks, the local broker implementation enables these actions only with the configured private SSH forward and writer service; production activation and final acceptance remain pending. This does **not** grant approval to MCP/OAuth clients or expose `/admin` remotely.
 
 **Command approve/reject is not authorized by this CHANGE.** SPEC-004 §9 explicitly forbids remote approval/rejection. Command requests remain read-only in the mobile UI; any later command action needs an explicit amendment to SPEC-004, with its own review and verification gate. Existing local CLI approval remains available.
 
@@ -70,6 +70,7 @@ Windows Tauri tray and CLI remain independent consumers of broker state.
 
 - Use **one additional, minimal Express app/handler in the existing Node broker process**, served from a separate private management listener and origin. Do **not** attach that listener to the existing Express app: it also contains OAuth, `/mcp`, and `/admin`. The management app explicitly allows only static assets, pairing/session, bounded observations/details, and (after the SPEC-002 decision) per-ID patch actions. Keep it absent/disabled until configured and never attach it to the Cloudflare tunnel.
 - The management listener shares the broker lifecycle: if either listener fails to start, close any listener already started; on broker shutdown, close both listeners and active management connections. No independent management daemon, restart loop, or recovery mechanism.
+- The owner accepted [the private web forward ADR](../adr/private-web-forward.md): the existing mini PC Caddy terminates private HTTPS and a broker-owned SSH reverse forward connects its loopback to the WSL listener. Failed forward startup fails closed; unexpected forward loss disables the web listener without an automatic restart loop. Deployment and S0/S1 gates remain required.
 - Route management requests **directly to the existing broker-owned services**, not through HTTP proxying `/admin`, a CLI subprocess, or a parallel request engine. Never send the admin token, broker runtime state or local credentials to the phone. Keep distinct Host/Origin expectations at the management boundary; do not trust proxy-injected identity.
 - Share **one broker-owned bounded inbox observation contract** with CHANGE-014 and CLI: combined patch+command counts and up to 100 metadata entries, one complete-scan deadline, explicit overflow/incomplete state, selected full detail and receipt-only same-ID reconciliation. If CHANGE-014 has not delivered this shared contract, implement it once as a prerequisite and align both documents. Avoid per-workspace fan-out; command observation must not synchronously load the entire stored history/output on each poll.
 - Preserve existing platform ownership: broker/writer stay in Linux/WSL. The browser never touches project files, worktrees, OS commands or local credentials. No new persistence for request data. Use owner-only C2C state for necessary authenticated web sessions; no new database.
@@ -81,7 +82,7 @@ Windows Tauri tray and CLI remain independent consumers of broker state.
 
 1. Bind the browser-facing service to loopback and expose it through an explicitly configured **private** reverse proxy, or bind only to the verified private interface with equivalent firewall controls. Do not reuse the Cloudflare `/mcp` tunnel, enable Tailscale Funnel, or listen publicly/at `0.0.0.0` by default.
 2. Enforce HTTPS at the phone-facing origin. Confirm the actual Headscale deployment can provide this before implementing; Tailscale Serve depends on tailnet HTTPS configuration and cannot be assumed to work identically with Headscale. If HTTPS/private routing is unavailable, **block remote approval** and document the missing prerequisite instead of falling back to public HTTP.
-3. Restrict the private-network ACL to authorized devices, but require independent app authentication. For this single-operator MVP, use a short-lived, one-time **locally issued** pairing code (limited attempts, stored/verified securely), then a random server-side session identified only by a Secure/HttpOnly/SameSite cookie. Store only a hash of a persistent session secret in owner-only C2C state, with a fixed expiry (e.g. seven days); do not require re-pairing merely because the broker restarts. Provide logout and a simple **revoke-all-web-sessions** local operator action. No accounts, roles, OAuth provider, per-device UI or database. Never expose the broker admin token, session secret or pairing code in browser JS assets, URL parameters, localStorage or logs.
+3. Restrict the private-network ACL to authorized devices, but require independent app authentication. For this single-operator MVP, use a short-lived, one-time **locally issued** pairing code (limited attempts, stored/verified securely), then a random server-side session identified only by a Secure/HttpOnly/SameSite cookie. Store only a hash of a persistent session secret in owner-only C2C state, with a fixed expiry of 30 days; do not require re-pairing merely because the broker restarts. Provide logout and a simple **revoke-all-web-sessions** local operator action. No accounts, roles, OAuth provider, per-device UI or database. Never expose the broker admin token, session secret or pairing code in browser JS assets, URL parameters, localStorage or logs.
 4. Enforce same-origin requests, an allowlisted management Host/Origin and CSRF protection for state changes (including pairing, logout and patch action). Refuse untrusted forwarded identity headers. Do not rely on obscurity of the hostname, opaque request IDs or Tailnet membership alone.
 5. Return sanitized error messages, disallow caching of request details, prevent diff/argv HTML injection, enforce existing payload/read limits, and apply basic request/failed-auth rate limiting. Avoid logging credentials, patches, command output or session tokens.
 6. Re-check identity/authorization and pending state **when the action is dispatched**. Do not trust client-side statuses or selectors. No approve-all, unattended actions or automatic retries.
@@ -94,7 +95,7 @@ The precise private HTTPS mechanism is a **preflight decision**, not a new infra
 - **Patch review:** readable per-file diff, preserved +/- markers, visible total and truncation/overflow status. Select full detail before enabling Approve. Large diffs may paginate, but review must make incompleteness explicit; no approval if the complete authoritative payload cannot be reviewed within supported limits.
 - **Command review:** unabridged argv array with element boundaries, cwd, reason, and an explicit local-user execution warning. Never infer a safe command from an abbreviated preview.
 - **Actions:** one per-request confirmation naming action, ID, type and target; disable while dispatching. Reject may ask for confirmation but must not create a second workflow or audit schema.
-- **Outcome:** treat a successful broker response as an action receipt, not as independent correctness verification. After transport interruption, show `Outcome unknown — checking` and reconcile the same ID without automatic resubmission. A `pending` read alone does not prove the original dispatch never occurred. Keep repeat action disabled during in-session uncertainty; after reload or a verified `pending` state, any new attempt requires fresh full review and explicit confirmation, with broker-side serialization/revalidation remaining authoritative. Do not add an idempotency store.
+- **Outcome:** treat a successful broker response as an action receipt, not as independent correctness verification. After transport interruption, show `Outcome unknown — checking` and reconcile the same ID without application-level automatic resubmission. A `pending` read alone does not prove the original dispatch never occurred. Keep repeat action disabled during in-session uncertainty; after reload or a verified `pending` state, any new attempt requires fresh full review and explicit confirmation, with broker-side serialization/revalidation remaining authoritative. Browser transports can retry a POST after a lost connection: the owner authorized a bounded, process-local one-use attempt guard on 2026-11-22. It denies replay before dispatch, retains completed IDs briefly, never expires an in-flight attempt, and fails closed at capacity. It is not durable across broker restarts and does not replace lifecycle serialization or same-ID reconciliation.
 - **Freshness:** one completion-driven, non-overlapping poll while the tab is visible (initial target 10 s, subject to S0 read-cost observation), plus a coalesced immediate refresh after an action or on visibility return. Pause when hidden and stop/cancel pending work on logout/unmount. Read-only observation must not launch or recover a stopped broker or WSL distro. Reuse an existing event stream only if it demonstrably simplifies the flow; no new bus, SSE or push infrastructure for this change.
 - **Accessibility:** functional at mobile widths, accessible buttons/focus states, descriptive status text, no hover-only actions, no accidental approval from a notification tap.
 
@@ -102,9 +103,9 @@ The precise private HTTPS mechanism is a **preflight decision**, not a new infra
 
 | Stage | Scope | Gate |
 | --- | --- | --- |
-| S0 — preflight | Confirm network/HTTPS/ACL/WSL route, distinct management listener and broker lifecycle, existing auth conventions and shared bounded observation design; record read/idle costs | Required before implementation; no remote access if failed |
+| S0 — preflight | Confirm network/HTTPS/ACL/WSL route, distinct management listener and broker lifecycle, existing auth conventions and shared bounded observation design; record read/idle costs | Network verification is required before remote exposure or S1 acceptance |
 | S1 — private read-only UI | Authenticated private web origin, shared broker inbox, patch/command details, safe rendering, bounded refresh; functional logout/revoke-all, verified origin isolation and minimum operator instructions for access shutdown | May ship independently only after S0 and these read-only security gates pass |
-| S2 — patch actions | Exact-ID confirm/approve/reject, authoritative receipts, unknown-outcome reconciliation, focused security tests | **Blocked until SPEC-002 approval-policy amendment** plus S0/S1 gates |
+| S2 — patch actions | Exact-ID confirm/approve/reject, authoritative receipts, unknown-outcome reconciliation, focused security tests | SPEC-002 amended; activation remains blocked until S0/S1 gates |
 | S3 — command actions | Deferred to a separate future decision/change; command review stays read-only | **Not authorized here; SPEC-004 §9 remains authoritative** |
 | S4 — integration/documentation | Complete operator documentation and optional Windows GUI link if already supported cleanly | No duplicated notification engine |
 
@@ -117,7 +118,7 @@ Keep stages independent when possible. Do not start a new Windows UI implementat
 1. A pending patch in either main workspace or derived worktree appears under its exact target and ID, and the authoritative diff matches the CLI. Expired or stale requests cannot be approved.
 2. Approve/reject from phone changes the same broker record that `c2c pending` and Windows GUI observe. No second request record or write engine is created.
 3. A broker-down, private-network-down, unauthorized, malformed, oversized, or incomplete response fails closed with explicit UI state.
-4. A response lost **after** action dispatch does not trigger an automatic repeat POST. The same ID is reconciled observationally; unresolved outcomes remain visible while the session is active. A fresh attempt after a reload or verified `pending` read requires the complete review and explicit confirmation again; server-side pending/stale/serialization checks prevent duplicate application.
+4. A response lost **after** action dispatch does not trigger an application-level repeat. A transport replay of the same one-use attempt is denied before a second dispatch. The same ID is reconciled observationally; unresolved outcomes remain visible while the session is active. A fresh attempt after a reload or verified `pending` read requires the complete review and explicit confirmation again; server-side pending/stale/serialization checks prevent duplicate application.
 5. Command detail displays exact argv boundaries, cwd and execution warning. The web UI has **no command approve/reject endpoint or control** in this CHANGE. No command request is executed by viewing it.
 6. The UI is usable on Android Chrome in portrait orientation and on a desktop browser; long filenames, diffs and long argv do not hide the action target or lead to accidental approval.
 
@@ -138,6 +139,22 @@ Keep stages independent when possible. Do not start a new Windows UI implementat
 
 ## 10. Decision and next step
 
-**Proposed:** Proceed with S0, then S1 if the private access and bounded shared observation gates pass. Proceed with S2 **only after** an explicit update to SPEC-002 approves private web-operator patch actions. Command actions (S3) require a separate change to SPEC-004 and are not included in this approval. Push notifications and PWA installation remain out of scope.
+**Decision:** Proceed with local implementation; activate S1 and S2 only after the private access and security gates pass. SPEC-002 permits private web-operator patch actions under those gates. Command actions (S3) require a separate change to SPEC-004 and are not included in this approval. Push notifications and PWA installation remain out of scope.
 
-**Remaining preflight facts:** working Android → Headscale → WSL private HTTPS route/ACL, verified separation from public `/mcp`, authenticated session storage and revocation integration, and whether CHANGE-014's shared bounded read contract is already implemented. If absent, implement that contract once in the broker and align both CHANGE documents before introducing a second reader.
+**Preflight outcome:** CHANGE-014's shared inbox is integrated. The approved Android → Headscale → mini PC Caddy → SSH → WSL route, source allowlist, session restart/revocation and scoped separation from public `/mcp` were exercised with an isolated broker; see the CHANGE-015 verification artifacts for exact coverage and limits.
+
+On 2026-11-22 the owner deferred network verification and requested local implementation to continue. This does not approve remote exposure or waive the S1 security and acceptance gates.
+
+The shared CHANGE-014 inbox was integrated into `main` as `d0f5467`. The private route and Android read-only review have been exercised with an isolated broker. Patch actions are wired for the configured private forward and are being verified with disposable data; the live broker has not been upgraded. Command actions remain unavailable.
+
+For an isolated local test, start a fresh broker with both `C2C_WEB_ORIGIN` (the exact HTTPS origin) and `C2C_WEB_PORT` (a free loopback port) set. With that broker already running, `c2c web pair` issues a one-time code and `c2c web revoke-all` invalidates all web sessions. Unset both variables and restart the broker to disable the listener. These settings alone do not establish or authorize a private HTTPS route; verify the network and proxy gates before exposing it to a phone.
+
+### Execution ledger
+
+| Stage | State | Remaining work |
+| --- | --- | --- |
+| S0 | Completed for the verified private route | The approved mini PC Caddy, restricted SSH forward and AdGuard rewrite are configured; Android review, direct public probes and controlled real-peer allow/deny checks passed. The live broker is not yet upgraded. |
+| S1 | Completed for the isolated broker | Private TLS, authentication, inbox, session restart/revocation and origin isolation passed through the real proxy; Android displayed the exact diff. A forged Host reaches no manager route but receives Caddy's empty 200 rather than an explicit edge 4xx; the management handler itself rejects it. Web-only per-file totals use the same bounded scan; the existing CLI response is unchanged. |
+| S2 | Completed for the isolated broker | SPEC-002 amendment approved; patch actions are wired for the private SSH forward. Automated real-proxy approve/reject and lost-response reconciliation passed; Android approval applied the synthetic `phone.txt` patch. |
+| S3 | Deferred | Command actions are not authorized. |
+| S4 | Completed locally | Operator documentation and implementation validation are recorded. Production activation and acceptance remain separate. |

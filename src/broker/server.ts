@@ -39,6 +39,12 @@ import { CommandRequestStore } from "../command-requests/store.js";
 import { createCommandRequestAdminRouter } from "./command-request-admin.js";
 import { createInboxAdminRouter } from "./inbox-admin.js";
 import { InboxEvents } from "./inbox-events.js";
+import { WebSessions } from "../web-manager/sessions.js";
+import { createWebManagerApp } from "../web-manager/app.js";
+import { closeWebManager, listenWebManager } from "../web-manager/listener.js";
+import { WebObservation } from "../web-manager/observation.js";
+import { WebPatchActions } from "../web-manager/actions.js";
+import { startWebForward, type WebForward, type WebForwardOptions } from "../web-manager/ssh-forward.js";
 
 export const CONNECTOR_DISPLAY_NAME = "Chat to Codex";
 
@@ -54,6 +60,8 @@ export interface BrokerOptions {
   authStoreFile?: string;
   pairingTtlMs?: number;
   accessTokenTtlMs?: number;
+  /** Disabled by default; caller must independently provide a private HTTPS route. */
+  webManager?: { origin: string; port: number; forward?: WebForwardOptions };
 }
 
 export interface Broker {
@@ -68,6 +76,7 @@ export interface Broker {
   port: number;
   host: string;
   adminToken: string;
+  webManagerPort?: number;
   localBaseUrl(): string;
   close(): Promise<void>;
 }
@@ -166,6 +175,11 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
   const app = express();
   app.set("trust proxy", true);
   app.disable("x-powered-by");
+  let startupReady = !opts.webManager?.forward;
+  app.use((_req, res, next) => {
+    if (!startupReady) { res.status(503).end(); return; }
+    next();
+  });
 
   const getBaseUrl = (req: Request): string => {
     if (publicBaseUrl) return publicBaseUrl;
@@ -234,6 +248,17 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
 
   const adminGuard = createAdminGuard(adminToken);
   const inboxEvents = new InboxEvents();
+  const webSessions = opts.webManager ? new WebSessions(stateDir) : undefined;
+
+  if (webSessions) {
+    app.post("/admin/web-manager/pairing", adminGuard, (_req, res) => {
+      res.set("Cache-Control", "no-store").json(webSessions.createPairing());
+    });
+    app.post("/admin/web-manager/revoke-all", adminGuard, (_req, res) => {
+      webSessions.revokeAll();
+      res.status(204).end();
+    });
+  }
 
   app.post("/admin/pairing", adminGuard, (_req, res) => {
     const session = pairing.create();
@@ -459,10 +484,47 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
     writeRuntimeState(state, stateDir);
   };
   try {
-    persistRuntime();
+    if (startupReady) persistRuntime();
   } catch (error) {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await writeOwner?.release();
+    throw error;
+  }
+
+  let webServer: Server | undefined;
+  let webForward: WebForward | undefined;
+  let webClosing: Promise<void> | undefined;
+  const disableWeb = (): Promise<void> => {
+    if (!webServer) return Promise.resolve();
+    return webClosing ??= closeWebManager(webServer);
+  };
+  try {
+    if (opts.webManager && webSessions) {
+      const observation = lifecycle && commandRequests ? new WebObservation(lifecycle, commandRequests) : undefined;
+      const actions = lifecycle && opts.webManager.forward ? new WebPatchActions(lifecycle) : undefined;
+      webServer = await listenWebManager(createWebManagerApp(opts.webManager.origin, webSessions, observation, actions), opts.webManager.port);
+      if (opts.webManager.forward) {
+        const webPort = (webServer.address() as { port: number }).port;
+        webForward = await startWebForward(opts.webManager.forward, webPort, () => {
+          logger.error("Private web forward was lost; disabling the web listener.");
+          void disableWeb().catch(() => logger.error("Could not close the private web listener."));
+        });
+        if (!webServer.listening) throw new Error("Private web forward was lost during startup.");
+        persistRuntime();
+        startupReady = true;
+      }
+    }
+  } catch (error) {
+    try {
+      if (opts.persistRuntime !== false) clearRuntimeState(installation.installationId, stateDir);
+      await webForward?.stop().catch(() => logger.error("Could not stop the private web forward."));
+      await disableWeb();
+      await commandRequests?.close();
+    } finally {
+      inboxEvents.close();
+      await new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); });
+      await writeOwner?.release();
+    }
     throw error;
   }
 
@@ -472,6 +534,8 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
     closed = true;
     try {
       inboxEvents.close();
+      await webForward?.stop().catch(() => logger.error("Could not stop the private web forward."));
+      await disableWeb();
       await commandRequests?.close();
       await tunnel.stop().catch(() => undefined);
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -496,6 +560,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
     port,
     host,
     adminToken,
+    ...(webServer?.listening ? { webManagerPort: (webServer.address() as { port: number }).port } : {}),
     localBaseUrl: () => `http://${host}:${port}`,
     close: shutdown,
   };

@@ -1,0 +1,22 @@
+# REVIEW ONLY: do not install before checking source identities and CHANGE-015 gates.
+# This is an additional site for the mini PC's existing Caddyfile. The imported
+# snippet already owns DNS-01 credentials and certificate renewal.
+c2c-manager.emky.space {
+    bind 100.64.0.9
+    import homelab_public_dns_tls
+
+    # Candidate addresses from the current node inventory; owner/device mapping
+    # and an unauthorized-device test must be confirmed before activation.
+    @allowed remote_ip 100.64.0.1 100.64.0.3 100.64.0.8 100.64.0.9 100.64.0.10 100.64.0.11 100.64.0.12 100.64.0.13 100.64.0.15
+    handle @allowed {
+        reverse_proxy 127.0.0.1:34582 {
+            header_up -Forwarded
+            header_up -X-Forwarded-*
+            header_up -X-Remote-User
+            header_up -Cf-Connecting-Ip
+        }
+    }
+    handle {
+        respond "Private access required" 403
+    }
+}

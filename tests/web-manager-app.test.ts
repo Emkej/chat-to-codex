@@ -1,0 +1,84 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { Server } from "node:http";
+import http from "node:http";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { createWebManagerApp } from "../src/web-manager/app.js";
+import { WebSessions } from "../src/web-manager/sessions.js";
+import type { WebPatchActions } from "../src/web-manager/actions.js";
+
+const origin = "https://manager.example.test";
+let server: Server, base: string, dir: string, sessions: WebSessions;
+beforeAll(async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "c2c-web-app-"));
+  sessions = new WebSessions(dir);
+  server = createWebManagerApp(origin, sessions).listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+});
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+const call = (route: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) =>
+  new Promise<{ status: number; headers: { get(name: string): string | null } }>((resolve, reject) => {
+    const request = http.request(base + route, {
+      method: init.method ?? "GET", headers: { host: "manager.example.test", ...init.headers },
+    }, (response) => {
+      response.resume();
+      response.on("end", () => resolve({ status: response.statusCode!, headers: {
+        get: (name) => { const value = response.headers[name.toLowerCase()]; return Array.isArray(value) ? value[0] : value ?? null; },
+      } }));
+    });
+    request.on("error", reject);
+    request.end(init.body);
+  });
+
+describe("isolated management handler", () => {
+  it("requires HTTPS origin configuration", () => {
+    expect(() => createWebManagerApp("http://manager.example.test", sessions)).toThrow();
+  });
+  it("denies forged host, origin, identity and CSRF", async () => {
+    expect((await call("/session", { headers: { host: "evil.test" } })).status).toBe(403);
+    expect((await call("/session", { headers: { origin: "https://evil.test" } })).status).toBe(403);
+    expect((await call("/session", { headers: { "x-forwarded-user": "admin" } })).status).toBe(403);
+    expect((await call("/session", { headers: { "x-forwarded-host": "evil.test" } })).status).toBe(403);
+    expect((await call("/session/pair", { method: "POST" })).status).toBe(403);
+    expect((await call("/session")).status).toBe(401);
+    expect((await call("/admin/write-requests")).status).toBe(404);
+    expect((await call("/mcp")).status).toBe(404);
+  });
+  it("pairs once and invalidates the secure cookie on logout", async () => {
+    const code = sessions.createPairing().code;
+    const headers = { origin, "x-c2c-csrf": "1", "content-type": "application/json" };
+    const paired = await call("/session/pair", { method: "POST", headers, body: JSON.stringify({ code }) });
+    expect(paired.status).toBe(204);
+    const cookie = paired.headers.get("set-cookie")!;
+    expect(cookie).toMatch(/HttpOnly/); expect(cookie).toMatch(/Secure/); expect(cookie).toMatch(/SameSite=Strict/);
+    expect(cookie).toMatch(/Max-Age=2592000(?:;|$)/);
+    expect((await call("/session", { headers: { cookie } })).status).toBe(200);
+    expect((await call("/session/pair", { method: "POST", headers, body: JSON.stringify({ code }) })).status).toBe(401);
+    expect((await call("/session/logout", { method: "POST", headers: { ...headers, cookie } })).status).toBe(204);
+    expect((await call("/session", { headers: { cookie } })).status).toBe(401);
+  });
+  it("protects the dormant patch route with session, origin and CSRF checks", async () => {
+    const dispatch = vi.fn(async (id: string) => ({ request_id: id, status: "applied" }));
+    const alternate = createWebManagerApp(origin, sessions, undefined, { dispatch } as unknown as WebPatchActions).listen(0, "127.0.0.1");
+    await new Promise<void>(resolve => alternate.once("listening", resolve));
+    const saved = base;
+    base = `http://127.0.0.1:${(alternate.address() as { port: number }).port}`;
+    try {
+      const id = "wr_" + "a".repeat(24), route = `/patch/${id}/approve`;
+      const csrf = { origin, "x-c2c-csrf": "1", "content-type": "application/json" };
+      expect((await call(route, { method: "POST", headers: csrf, body: "{}" })).status).toBe(401);
+      const secret = sessions.pair(sessions.createPairing().code)!;
+      const cookie = `c2c_web_session=${secret}`;
+      expect((await call(route, { method: "POST", headers: { cookie }, body: "{}" })).status).toBe(403);
+      expect((await call(route, { method: "POST", headers: { ...csrf, cookie }, body: JSON.stringify({ attempt_id: "123e4567-e89b-42d3-a456-426614174000" }) })).status).toBe(200);
+      expect(dispatch).toHaveBeenCalledOnce();
+      expect((await call(`/patch/cr_${"a".repeat(24)}/approve`, { method: "POST", headers: { ...csrf, cookie }, body: "{}" })).status).toBe(400);
+      expect(dispatch).toHaveBeenCalledOnce();
+    } finally { base = saved; await new Promise<void>(resolve => alternate.close(() => resolve())); }
+  });
+});

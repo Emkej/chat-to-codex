@@ -4,7 +4,7 @@ import type { WriteRequestRecord } from '../write-requests/types.js';
 export interface InboxItem {
   kind: 'patch' | 'command'; request_id: string; status: 'pending'; workspace_id: string;
   worktree_id?: string; created_at: string; expires_at: string;
-  summary: { file_count: number } | { executable: string; reason: string };
+  summary: { file_count: number; files?: Array<{ path: string; additions: number; deletions: number }> } | { executable: string; reason: string };
 }
 export interface InboxPage { total_pending: number; next_expiry_at: string | null; requests: InboxItem[] }
 export function compareInbox(a: InboxItem, b: InboxItem): number {
@@ -20,9 +20,10 @@ export function addInboxItem(page: InboxPage, item: InboxItem): void {
   if (index < 0) { if (page.requests.length < 100) page.requests.push(item); }
   else { if (page.requests.length === 100) page.requests.pop(); page.requests.splice(index, 0, item); }
 }
-export function patchInboxItem(r: WriteRequestRecord): InboxItem {
+export function patchInboxItem(r: WriteRequestRecord, includeFiles = false): InboxItem {
   return { kind: 'patch', request_id: r.id, status: 'pending', workspace_id: r.workspaceId,
-    ...(r.worktreeId ? { worktree_id: r.worktreeId } : {}), created_at: r.createdAt, expires_at: r.expiresAt!, summary: { file_count: r.files.length } };
+    ...(r.worktreeId ? { worktree_id: r.worktreeId } : {}), created_at: r.createdAt, expires_at: r.expiresAt!, summary: { file_count: r.files.length,
+      ...(includeFiles ? { files: r.files.map(f => ({ path: f.path, additions: f.additions, deletions: f.deletions })) } : {}) } };
 }
 export function commandInboxItem(r: CommandRecord): InboxItem {
   return { kind: 'command', request_id: r.id, status: 'pending', workspace_id: r.workspaceId,

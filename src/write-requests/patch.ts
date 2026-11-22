@@ -35,6 +35,7 @@ interface PatchSection {
   path: string;
   operation: WriteOperation;
   hunks: Hunk[];
+  headerLine: number;
 }
 
 interface TextLine {
@@ -205,6 +206,7 @@ function parsePatch(patch: string): PatchSection[] {
     }
     if (!line.startsWith("--- ")) return fail("PATCH_INVALID", "Patch must use standard unified diff file headers.");
 
+    const headerLine = cursor;
     const oldPath = parseHeaderPath(line, "--- ");
     const nextHeader = lines[cursor + 1];
     if (!nextHeader?.startsWith("+++ ")) return fail("PATCH_INVALID", "Unified diff file headers are incomplete.");
@@ -221,11 +223,23 @@ function parsePatch(patch: string): PatchSection[] {
     if (normalized.operation === "update" && hunks.length === 0) {
       return fail("PATCH_INVALID", "Update patches must contain at least one hunk.");
     }
-    sections.push({ path: pathValue, operation: normalized.operation, hunks });
+    sections.push({ path: pathValue, operation: normalized.operation, hunks, headerLine });
     if (sections.length > MAX_PATCH_FILES) return fail("PATCH_TOO_MANY_FILES", "Patch exceeds the 50-file limit.");
   }
   if (sections.length === 0) return fail("PATCH_INVALID", "Patch contains no file operations.");
   return sections;
+}
+
+function countHunkChanges(section: PatchSection): { additions: number; deletions: number } {
+  const lines = section.hunks.flatMap(hunk => hunk.lines);
+  return { additions: lines.filter(line => line.kind === "add").length,
+    deletions: lines.filter(line => line.kind === "remove").length };
+}
+
+/** Describe validated file headers without interpreting hunk text as headers. */
+export function patchSections(patch: string): Array<{ path: string; operation: WriteOperation; line: number; additions: number; deletions: number }> {
+  return parsePatch(patch).map(section => ({ path: section.path, operation: section.operation,
+    line: section.headerLine, ...countHunkChanges(section) }));
 }
 
 function pathCase(value: string): string {
@@ -597,8 +611,7 @@ export function preparePatch(
       const resultBytes = buildResult(beforeBytes, target.section);
       const baseSha256 = sha256(beforeBytes);
       const resultSha256 = sha256(resultBytes);
-      const additions = target.section.hunks.flatMap((hunk) => hunk.lines).filter((line) => line.kind === "add").length;
-      const deletions = target.section.hunks.flatMap((hunk) => hunk.lines).filter((line) => line.kind === "remove").length;
+      const { additions, deletions } = countHunkChanges(target.section);
       files.push({
         path: target.rel,
         operation: "update",
@@ -624,8 +637,7 @@ export function preparePatch(
     const createPlan = createParentPlan(workspace, target.abs);
     const resultBytes = buildResult(Buffer.alloc(0), target.section);
     const resultSha256 = sha256(resultBytes);
-    const additions = target.section.hunks.flatMap((hunk) => hunk.lines).filter((line) => line.kind === "add").length;
-    const deletions = target.section.hunks.flatMap((hunk) => hunk.lines).filter((line) => line.kind === "remove").length;
+    const { additions, deletions } = countHunkChanges(target.section);
     files.push({
       path: target.rel,
       operation: "create",

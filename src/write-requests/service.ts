@@ -277,12 +277,12 @@ export class WriteRequestService {
     return this.readObserved(options, (budget, now) => observePending(this.store, budget, now, workspaceId, limit));
   }
 
-  async observeInbox(options: WriteObservationOptions & { at?: number } = {}): Promise<InboxPage> {
+  async observeInbox(options: WriteObservationOptions & { at?: number; includeFiles?: boolean } = {}): Promise<InboxPage> {
     return this.readObserved(options, async (budget, now) => {
       now = options.at ?? now;
       const page = emptyInboxPage();
       await this.store.visitObserved(budget, (record) => {
-        if (record.status === 'pending' && Date.parse(record.expiresAt!) > now) addInboxItem(page, patchInboxItem(record));
+        if (record.status === 'pending' && Date.parse(record.expiresAt!) > now) addInboxItem(page, patchInboxItem(record, options.includeFiles));
       });
       budget.check();
       return page;

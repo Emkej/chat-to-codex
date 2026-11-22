@@ -28,6 +28,10 @@ export class WriteReadBudget {
     }
   }
 
+  abort(): void {
+    this.cancel();
+  }
+
   close(): void {
     clearTimeout(this.timer);
     this.parent?.removeEventListener("abort", this.cancel);

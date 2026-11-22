@@ -3,6 +3,7 @@ import type { WriteRequestService } from '../write-requests/service.js';
 import type { CommandRequestService } from '../command-requests/service.js';
 import { COMMAND_ID } from '../command-requests/types.js';
 import { WriteRequestError } from '../write-requests/types.js';
+import { commandDetail, patchDetail } from '../inbox/details.js';
 
 /** Local-only observation. Aborted clients cancel store traversal; no lifecycle writes. */
 export function createInboxAdminRouter(writes: WriteRequestService, commands: CommandRequestService, guard: RequestHandler): express.Router {
@@ -30,19 +31,11 @@ export function createInboxAdminRouter(writes: WriteRequestService, commands: Co
       if (kind === 'patch' && /^wr_[a-f0-9]{24}$/.test(id)) {
         const r = await writes.observeRequest(id, undefined, diff === 'true', options);
         if (diff === 'true' && r.status !== 'pending') throw new WriteRequestError('WRITE_REQUEST_NOT_PENDING', 'Write request is no longer pending.');
-        return void res.json({ kind, request_id: r.id, status: r.status, workspace_id: r.workspaceId,
-          ...(r.worktreeId ? { worktree_id: r.worktreeId } : {}), created_at: r.createdAt,
-          ...(r.expiresAt ? { expires_at: r.expiresAt } : {}), ...(r.resolvedAt ? { resolved_at: r.resolvedAt } : {}),
-          ...(r.resolutionCode ? { resolution_code: r.resolutionCode } : {}),
-          files: r.files.map(f => ({ path: f.path, action: f.operation, additions: f.additions, deletions: f.deletions })),
-          ...(r.patch !== undefined ? { diff: r.patch } : {}) });
+        return void res.json(patchDetail(r));
       }
       if (kind === 'command' && COMMAND_ID.test(id)) {
         const r = await commands.observeRequest(id, options);
-        return void res.json({ kind, request_id: r.id, status: r.status, workspace_id: r.workspaceId,
-          ...(r.worktreeId ? { worktree_id: r.worktreeId } : {}), created_at: r.createdAt, expires_at: r.expiresAt,
-          ...(r.resolvedAt ? { resolved_at: r.resolvedAt } : {}), ...(r.startedAt ? { started_at: r.startedAt } : {}),
-          ...(r.resolutionCode ? { resolution_code: r.resolutionCode } : {}), argv: r.argv, cwd: r.cwd, reason: r.reason });
+        return void res.json(commandDetail(r));
       }
       throw new Error('Invalid request id');
     } catch (error) {

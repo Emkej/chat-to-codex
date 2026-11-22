@@ -43,6 +43,7 @@ import {
 import { PRODUCT_NAME, VERSION } from "../version.js";
 import { registerWriteRequestCommands } from "./write-requests.js";
 import { registerManagerCommand } from "./manager-command.js";
+import { registerWebManagerCommands, webManagerOptions } from "./web-manager.js";
 import { registerWorkspaceRemoveCommand } from "./workspace-remove.js";
 import { registerInboxCommand } from "./inbox.js";
 import { registerWatchCommand } from "./watch.js";
@@ -185,6 +186,7 @@ program
 
 registerWriteRequestCommands(program);
 registerManagerCommand(program);
+registerWebManagerCommands(program);
 registerWorkspaceRemoveCommand(program);
 registerInboxCommand(program);
 registerWatchCommand(program);
@@ -1281,7 +1283,8 @@ program
   .action(async () => {
     const logger = new Logger({ name: "broker", console: true });
     const { startBroker } = await import("../broker/server.js");
-    const broker = await startBroker({ logger });
+    const webManager = webManagerOptions(process.env);
+    const broker = await startBroker({ logger, ...(webManager ? { webManager } : {}) });
     const shutdown = (): void => {
       void broker.close().then(() => process.exit(0));
     };

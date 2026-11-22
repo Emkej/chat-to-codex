@@ -1,0 +1,51 @@
+# Private web manager: local development
+
+CHANGE-015 is implemented and was verified with an isolated broker through the
+approved mini PC route, including Android patch approval. Production
+installation and acceptance remain pending. This document does not configure a proxy.
+
+For a disposable local broker fixture, set both `C2C_WEB_ORIGIN` to the exact
+intended HTTPS origin and `C2C_WEB_PORT` to a free TCP port before starting that
+broker. The management listener binds only `127.0.0.1`; it is a separate app
+from the public MCP and local admin routes. The configured origin requires
+HTTPS even though the local listener itself speaks HTTP to the private proxy.
+The proxy must preserve the allowed Host and must not forward `Forwarded`,
+`X-Forwarded-Host`, `X-Forwarded-Proto`, forwarded-user or Cloudflare identity
+headers to this handler. Network ACLs and TLS termination remain separate
+requirements and must be verified in the real deployment.
+
+With the correct broker already running, `c2c web pair` issues a one-time code
+and `c2c web revoke-all` invalidates all web sessions and any active pairing
+code. Neither command starts or recovers a broker. Web sessions use a separate
+Secure, HttpOnly, SameSite cookie and persist only secret hashes in owner-only
+C2C state. New sessions expire 30 days after pairing; existing sessions retain
+their original expiry. The browser's logout invalidates its current session. To disable the
+listener, stop the broker through its normal lifecycle, remove both variables
+from its startup environment, and start it again; a proxy must also be disabled
+or disconnected separately.
+
+The broker mounts individual patch approve/reject routes only when the private
+SSH forward is configured and the write service is available. A listener without
+that forward remains read-only. The real private route has been checked with an
+isolated broker; production activation and final acceptance are still pending.
+Web command actions are outside this change. Inbox and detail requests use the
+existing broker-owned services, return an explicit unavailable state on
+incomplete reads, and do not start a stopped broker. See
+[CHANGE-015](changes/change-015-mobile-web-manager.md) for the remaining gates.
+
+The accepted private route uses the existing mini PC Caddy and a broker-owned SSH
+reverse forward. For an isolated fixture, set all three of `C2C_WEB_SSH_TARGET`
+(`user@host`), `C2C_WEB_SSH_REMOTE_PORT` and `C2C_WEB_SSH_IDENTITY` (absolute
+private-key path), in addition to the web origin and port. SSH must already have
+a verified host key and a restricted identity authorized for the remote loopback
+port. Startup fails if forwarding cannot be established; losing the forward
+closes the web listener without reconnecting. These variables do not configure
+Caddy, DNS or the SSH identity and do not establish production acceptance.
+
+Review the full patch and target before confirming Approve or Reject. The
+existing write service rechecks the request and remains authoritative. If an
+action response is lost, the manager reports an unknown outcome and reads the
+same request's receipt; it does not automatically submit the action again.
+Do not treat a pending observation as proof that an earlier dispatch did not
+occur. If the forward is lost, inspect the broker and network before deliberately
+restarting the broker; the browser does not start or recover it.
