@@ -264,17 +264,27 @@ export class WriteRequestService {
     return this.mutex.run(async () => {
       if (!this.blockedByRollback) await this.expireAndPruneLocked();
       const limit = Math.min(100, Math.max(1, Math.floor(options.limit ?? 50)));
-      const receipts: WriteRequestReceipt[] = [];
+      const selected: Array<Pick<WriteRequestRecord, 'id' | 'createdAt' | 'resolvedAt' | 'workspaceId' | 'worktreeId' | 'status' | 'expiresAt'>> = [];
       await this.store.visitMaintenance(record => {
         if ((options.workspaceId !== undefined && record.workspaceId !== options.workspaceId) ||
           (options.worktreeId !== undefined && record.worktreeId !== (options.worktreeId ?? undefined)) ||
           (options.status !== undefined && record.status !== options.status)) return;
-        const receipt = toReceipt(record);
-        const index = receipts.findIndex(entry => Date.parse(entry.resolvedAt ?? entry.createdAt) < Date.parse(receipt.resolvedAt ?? receipt.createdAt) ||
-          (Date.parse(entry.resolvedAt ?? entry.createdAt) === Date.parse(receipt.resolvedAt ?? receipt.createdAt) && entry.id.localeCompare(receipt.id) > 0));
-        if (index < 0) { if (receipts.length < limit) receipts.push(receipt); }
-        else { if (receipts.length === limit) receipts.pop(); receipts.splice(index, 0, receipt); }
+        const index = selected.findIndex(entry => Date.parse(entry.resolvedAt ?? entry.createdAt) < Date.parse(record.resolvedAt ?? record.createdAt) ||
+          (Date.parse(entry.resolvedAt ?? entry.createdAt) === Date.parse(record.resolvedAt ?? record.createdAt) && entry.id.localeCompare(record.id) > 0));
+        const key = {id: record.id, createdAt: record.createdAt, resolvedAt: record.resolvedAt, workspaceId: record.workspaceId, worktreeId: record.worktreeId, status: record.status, expiresAt: record.expiresAt};
+        if (index < 0) { if (selected.length < limit) selected.push(key); }
+        else { if (selected.length === limit) selected.pop(); selected.splice(index, 0, key); }
       });
+      const control = {signal: new AbortController().signal, check() {}};
+      const receipts: WriteRequestReceipt[] = [];
+      for (const entry of selected) {
+        const record = await this.store.getObserved(entry.id, control);
+        if (!record) throw new WriteRequestError('WRITE_RECEIPT_PERSIST_FAILED', 'Write-request record disappeared while listing.');
+        if (record.workspaceId !== entry.workspaceId || record.worktreeId !== entry.worktreeId || record.status !== entry.status || record.createdAt !== entry.createdAt || record.resolvedAt !== entry.resolvedAt || record.expiresAt !== entry.expiresAt || terminalExpired(record, new Date(this.now()).toISOString())) {
+          throw new WriteRequestError('WRITE_RECEIPT_PERSIST_FAILED', 'Write-request metadata changed while listing.');
+        }
+        receipts.push(toReceipt(record));
+      }
       return receipts;
     });
   }
@@ -347,6 +357,7 @@ export class WriteRequestService {
   private requireRequest(id: string): WriteRequestRecord {
     const record = this.store.get(id);
     if (!record) throw new WriteRequestError("WRITE_REQUEST_NOT_FOUND", "Write request was not found.");
+    if (terminalExpired(record, new Date(this.now()).toISOString())) return terminalRecord(record, 'expired', record.expiresAt!, 'WRITE_REQUEST_EXPIRED');
     return record;
   }
 

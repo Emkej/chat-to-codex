@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { COMMAND_ID, CommandRequestError, OUTPUT_BYTES, terminal, validateInput, type CommandRecord } from "./types.js";
 import { storeVersion } from '../inbox/store-version.js';
 import { PersistentHistoryIndex, fullSourceStamp, sourceStamp, stampRecord } from '../inbox/persistent-history-index.js';
+import { visitIndexed } from '../inbox/visit-indexed.js';
 
 const KEYS = new Set(["id", "kind", "status", "workspaceId", "worktreeId", "argv", "cwd", "reason", "createdAt", "expiresAt", "startedAt", "resolvedAt", "resolutionCode", "leader", "result"]);
 const date = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
@@ -104,6 +105,16 @@ export class CommandRequestStore {
   }
   /** Read one validated record at a time without retaining history or following symlinks. */
   async visitObserved(signal: AbortSignal, check: () => void, visit: (record: CommandRecord) => void, indexed = false): Promise<void> {
+    if (indexed) {
+      try {
+        await visitIndexed(this.directory, check, async id => {
+          const value = await this.historyIndex.read(id, {signal, check}) as CommandRecord | null ?? await this.getObserved(id, signal, check);
+          if (!value) throw storageError();
+          return value;
+        }, visit);
+      } catch (error) { check(); throw storageError(); }
+      return;
+    }
     let directory: fs.Dir | undefined;
     try {
       check();
@@ -115,7 +126,7 @@ export class CommandRequestStore {
         if (!entry) break;
         if (!entry.name.endsWith('.json')) continue;
         const id = entry.name.slice(0, -5);
-        const value = (indexed ? await this.historyIndex.read(id, {signal, check}) as CommandRecord | null : null) ?? await this.getObserved(id, signal, check);
+        const value = await this.getObserved(id, signal, check);
         if (!value) throw storageError();
         visit(value);
       }

@@ -12,6 +12,43 @@ import { historyDetail, historyPage, HISTORY_RETENTION_MS } from '../src/inbox/h
 import { makeTmpDir, write } from './helpers.js';
 
 describe('real store history', () => {
+  it('does not return another workspace receipt when indexed target disagrees with the source', async () => {
+    const root = makeTmpDir('history-index-target-workspace'), state = makeTmpDir('history-index-target'), workspace = new Workspace(root);
+    const store = new WriteRequestStore(state), id = `wr_${'8'.repeat(24)}`, stamp = new Date().toISOString();
+    store.create({id, kind: 'patch', status: 'rejected', workspaceId: 'other', approvalMode: 'manual-local', files: [], preconditions: [], createdAt: stamp, resolvedAt: stamp});
+    const file = path.join(`${store.directory}-history-index-v1`, `${id}.json`), envelope = JSON.parse(fs.readFileSync(file, 'utf8'));
+    envelope.payload.record.workspaceId = 'ws'; envelope.checksum = createHash('sha256').update(JSON.stringify(envelope.payload)).digest('hex');
+    fs.writeFileSync(file, JSON.stringify(envelope));
+    const writes = new WriteRequestService({store, protectedRoots: [], resolveTarget: workspaceId => ({workspace, workspaceId})});
+    await expect(writes.listRequests({workspaceId: 'ws'})).rejects.toMatchObject({code: 'WRITE_RECEIPT_PERSIST_FAILED'});
+  });
+  it('rechecks the authoritative command before deleting an indexed cleanup candidate', async () => {
+    const root = makeTmpDir('history-command-candidate-workspace'), state = makeTmpDir('history-command-candidate'), workspace = new Workspace(root);
+    const store = new CommandRequestStore(state), id = `cr_${'7'.repeat(24)}`, now = Date.now();
+    const stamp = new Date(now).toISOString(), future = new Date(now + 3600000).toISOString();
+    store.create({id, kind: 'command', status: 'pending', workspaceId: 'ws', argv: ['cmd'], cwd: '.', reason: 'test', createdAt: stamp, expiresAt: future});
+    const commands = new CommandRequestService({store, resolveTarget: workspaceId => ({workspace, workspaceId})});
+    await commands.initialize();
+    try {
+      const file = path.join(`${store.directory}-history-index-v1`, `${id}.json`), envelope = JSON.parse(fs.readFileSync(file, 'utf8'));
+      envelope.payload.record.status = 'rejected'; envelope.payload.record.resolvedAt = new Date(now - 31 * 86400000).toISOString();
+      envelope.checksum = createHash('sha256').update(JSON.stringify(envelope.payload)).digest('hex');
+      fs.writeFileSync(file, JSON.stringify(envelope));
+      await commands.create({workspaceId: 'ws', argv: ['cmd'], reason: 'test'});
+      expect(store.get(id)?.status).toBe('pending');
+    } finally {await commands.close();}
+  });
+  it('never approves an expired source even if a checksummed index claims it is fresh', async () => {
+    const root = makeTmpDir('history-index-ttl-workspace'), state = makeTmpDir('history-index-ttl'), workspace = new Workspace(root);
+    const store = new WriteRequestStore(state), id = `wr_${'6'.repeat(24)}`, old = new Date(Date.now() - 2 * 3600000).toISOString();
+    store.create({id, kind: 'patch', status: 'pending', workspaceId: 'ws', approvalMode: 'manual-local', files: [], preconditions: [], patch: 'original', createdAt: old, expiresAt: old});
+    const file = path.join(`${store.directory}-history-index-v1`, `${id}.json`), envelope = JSON.parse(fs.readFileSync(file, 'utf8'));
+    envelope.payload.record.expiresAt = new Date(Date.now() + 3600000).toISOString();
+    envelope.checksum = createHash('sha256').update(JSON.stringify(envelope.payload)).digest('hex');
+    fs.writeFileSync(file, JSON.stringify(envelope));
+    const writes = new WriteRequestService({store, protectedRoots: [], resolveTarget: workspaceId => ({workspace, workspaceId})});
+    await expect(writes.approveManualRequest(id)).rejects.toMatchObject({code: 'WRITE_REQUEST_EXPIRED'});
+  });
   it('uses persisted metadata after restart and reads the source when an index is corrupt', async () => {
     const root = makeTmpDir('history-index-workspace'), state = makeTmpDir('history-index-state'), workspace = new Workspace(root);
     const store = new WriteRequestStore(state), id = `wr_${'b'.repeat(24)}`, stamp = new Date().toISOString();

@@ -7,6 +7,7 @@ import { ensureDir, getStateDir } from "../config/paths.js";
 import { isTerminal, WriteRequestError, type WriteRequestRecord, type WriteRequestStatus } from "./types.js";
 import { storeVersion } from '../inbox/store-version.js';
 import { PersistentHistoryIndex, fullSourceStamp, sourceStamp, stampRecord } from '../inbox/persistent-history-index.js';
+import { visitIndexed } from '../inbox/visit-indexed.js';
 
 type ReadControl = Pick<WriteReadBudget, 'check' | 'signal'>;
 
@@ -133,6 +134,16 @@ export class WriteRequestStore {
 
   private async visitRecords(budget: ReadControl, visit: (record: WriteRequestRecord) => void, indexed = false): Promise<void> {
     budget.check();
+    if (indexed) {
+      try {
+        await visitIndexed(this.directory, () => budget.check(), async id => {
+          const record = await this.historyIndex.read(id, budget) as WriteRequestRecord | null ?? await this.getObserved(id, budget);
+          if (!record) throw storageError(new Error('Write-request record disappeared while observing.'));
+          return record;
+        }, visit);
+      } catch (error) { budget.check(); throw storageError(error); }
+      return;
+    }
     let directory: fs.Dir | undefined;
     try {
       directory = await fs.promises.opendir(this.directory);
@@ -143,7 +154,7 @@ export class WriteRequestStore {
         budget.check();
         if (!entry) break;
         if (!entry.name.endsWith(".json")) continue;
-        await this.visitObservedFile(entry.name.slice(0, -5), budget, visit, indexed);
+        await this.visitObservedFile(entry.name.slice(0, -5), budget, visit);
       }
     } catch (error) {
       budget.check();
@@ -156,13 +167,13 @@ export class WriteRequestStore {
   /** Lifecycle maintenance has no read deadline, but must yield between records. */
   async visitMaintenance(visit: (record: WriteRequestRecord) => void, rebuildIndex = false): Promise<void> {
     const budget: ReadControl = {check() {}, signal: new AbortController().signal};
-    await this.visitRecords(budget, record => { visit(record); if (rebuildIndex) this.historyIndex.save(record); });
+    await this.visitRecords(budget, record => { visit(record); if (rebuildIndex) this.historyIndex.save(record); }, true);
   }
 
   async sweepHistoryIndex(): Promise<void> { await this.historyIndex.sweep(); }
 
-  private async visitObservedFile(id: string, budget: ReadControl, visit: (record: WriteRequestRecord) => void, indexed: boolean): Promise<void> {
-    const record = (indexed ? await this.historyIndex.read(id, budget) as WriteRequestRecord | null : null) ?? await this.getObserved(id, budget);
+  private async visitObservedFile(id: string, budget: ReadControl, visit: (record: WriteRequestRecord) => void): Promise<void> {
+    const record = await this.getObserved(id, budget);
     if (!record) throw storageError(new Error("Write-request record disappeared while observing."));
     budget.check();
     visit(record);

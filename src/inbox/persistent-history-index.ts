@@ -33,17 +33,25 @@ export class PersistentHistoryIndex {
 
   /** Best-effort maintenance cannot change a successful authoritative write. */
   save(record: RecordType, expectedStamp = (record as RecordType & {[stampKey]?: string})[stampKey]): void {
+    if (!expectedStamp) return;
     let temp: string | undefined;
     let dirFd: number | undefined;
     try {
       const stat = fs.lstatSync(path.join(this.source, `${record.id}.json`), {bigint: true});
-      if (!stat.isFile() || !expectedStamp || (expectedStamp.startsWith('read:') ? `read:${identity(stat)}` !== expectedStamp : sourceStamp(stat) !== expectedStamp)) return;
+      if (!stat.isFile() || (expectedStamp.startsWith('read:') ? `read:${identity(stat)}` !== expectedStamp : sourceStamp(stat) !== expectedStamp)) return;
       const payload = {version: 1, source: identity(stat), record: this.compact(record)};
       const body = JSON.stringify(payload), data = JSON.stringify({payload, checksum: digest(body)});
       fs.mkdirSync(this.directory, {recursive: true, mode: 0o700});
       dirFd = fs.openSync(this.directory, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
       fs.fchmodSync(dirFd, 0o700);
       const parent = process.platform === 'linux' ? `/proc/self/fd/${dirFd}` : this.directory;
+      let existingFd: number | undefined;
+      try {
+        existingFd = fs.openSync(path.join(parent, `${record.id}.json`), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+        const existing = fs.fstatSync(existingFd);
+        if (existing.isFile() && (existing.mode & 0o777) === 0o600 && existing.size === Buffer.byteLength(data) && existing.size <= 65536 && fs.readFileSync(existingFd, 'utf8') === data) return;
+      } catch { /* Missing or damaged index is rebuilt below. */ }
+      finally { if (existingFd !== undefined) fs.closeSync(existingFd); }
       temp = path.join(parent, `.${record.id}.${randomBytes(8).toString('hex')}.tmp`);
       fs.writeFileSync(temp, data, {mode: 0o600, flag: 'wx'});
       fs.renameSync(temp, path.join(parent, `${record.id}.json`));
@@ -89,15 +97,19 @@ export class PersistentHistoryIndex {
     try {
       const source = await fs.promises.lstat(path.join(this.source, `${id}.json`), {bigint: true});
       if (!source.isFile()) return null;
-      if (!(await fs.promises.lstat(this.directory)).isDirectory()) return null;
+      const directoryStat = await fs.promises.lstat(this.directory);
+      if (!directoryStat.isDirectory() || (directoryStat.mode & 0o777) !== 0o700) return null;
       handle = await fs.promises.open(path.join(this.directory, `${id}.json`), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
       const indexStat = await handle.stat();
-      if (!indexStat.isFile() || indexStat.size > 65536) return null;
+      if (!indexStat.isFile() || (indexStat.mode & 0o777) !== 0o600 || indexStat.size > 65536) return null;
       const envelope: unknown = JSON.parse(await handle.readFile({encoding: 'utf8', signal: control.signal}));
       control.check();
       if (!envelope || typeof envelope !== 'object') return null;
       const {payload, checksum} = envelope as {payload?: {version?: number; source?: string; record?: Record<string, unknown>}; checksum?: string};
       if (!payload || payload.version !== 1 || payload.source !== identity(source) || typeof checksum !== 'string' || checksum !== digest(JSON.stringify(payload))) return null;
+      const after = await fs.promises.lstat(path.join(this.source, `${id}.json`), {bigint: true});
+      control.check();
+      if (!after.isFile() || identity(after) !== identity(source)) return null;
       const r = payload.record;
       const date = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value));
       if (!r || r.id !== id || !['patch', 'command'].includes(String(r.kind)) || (r.kind === 'patch') !== id.startsWith('wr_') || typeof r.status !== 'string' ||

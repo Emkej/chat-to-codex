@@ -38,12 +38,14 @@ export class CommandRequestService {
   async initialize(): Promise<void> {
     await this.mutex.run(async () => {
       await this.options.store.sweepHistoryIndex();
-      const running: CommandRecord[] = [];
+      const running: string[] = [];
       await this.options.store.visitObserved(new AbortController().signal, () => {}, record => {
-        if (record.status === "running") running.push(record);
+        if (record.status === "running") running.push(record.id);
         this.options.store.rememberHistory(record);
       });
-      for (const record of running) {
+      for (const id of running) {
+        const record = this.options.store.get(id);
+        if (!record) throw new CommandRequestError('INTERNAL_ERROR', 'Command record disappeared during recovery.');
         let termination: NonNullable<CommandRecord["result"]>["termination"] = "absent";
         try {
           if (record.leader) {
@@ -63,18 +65,21 @@ export class CommandRequestService {
   }
   private async prune(): Promise<void> {
     const now = this.now();
-    const changes: Array<{ id: string; expired?: CommandRecord }> = [];
+    const changes: Array<{ id: string; expired?: boolean }> = [];
     const signal = new AbortController().signal;
     // Validate the complete history before making any changes, as list() did.
     await this.options.store.visitObserved(signal, () => {}, (stored) => {
       if (stored.id === this.active?.record.id) return;
       const record = this.project(stored, now);
       if (terminal(record) && Date.parse(record.resolvedAt!) + HISTORY_RETENTION_MS <= now) changes.push({ id: record.id });
-      else if (stored.status !== record.status) changes.push({ id: record.id, expired: record });
-    });
+      else if (stored.status !== record.status) changes.push({ id: record.id, expired: true });
+    }, true);
     for (const [index, change] of changes.entries()) {
-      if (change.expired) this.options.store.update(change.expired);
-      else this.options.store.remove(change.id);
+      const stored = this.options.store.get(change.id);
+      if (!stored) throw new CommandRequestError('INTERNAL_ERROR', 'Command record disappeared during cleanup.');
+      const current = this.project(stored, now);
+      if (terminal(current) && Date.parse(current.resolvedAt!) + HISTORY_RETENTION_MS <= now) this.options.store.remove(change.id);
+      else if (stored.status !== current.status) this.options.store.update(current);
       if (index + 1 < changes.length) await new Promise<void>((resolve) => setImmediate(resolve));
     }
   }
