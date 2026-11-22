@@ -1,0 +1,10 @@
+# CHANGE-014 local integration
+
+2026-11-22. The backend source worktree was `codex/change-014-inbox` at `0ea44760c18edf4fc1d5a93937d6f9ec54591f10`; its uncommitted architecture and security notes were also reviewed. The independent GUI repository was already on `main` at `97ea3a926f5bf6f0bf961738b126d9e56b8a510d`.
+
+- Backend commits `227f82ad2a12e9623a92e87d94bbbf3a5ada35c5` and `0ea44760c18edf4fc1d5a93937d6f9ec54591f10` were integrated by matching patch content in `d0f5467a63bb4c94c7daabd755a21c2da279fb4c` and `c76d8cddc32616e9675cb58b4ab11af56bd40a6b`. The delivery verifier reported both delivered on `main` at `bfda88ca2d16c6611d2844b659fedcd1bf5975ee`, accounting for the latter source commit as a follow-up.
+- `bfda88ca2d16c6611d2844b659fedcd1bf5975ee` integrates the source worktree's architecture/security notes. Its security wording incorporates the later approved direct-notification-actions decision rather than the stale assertion that notifications cannot approve.
+- Backend `pnpm exec vitest run tests/inbox.test.ts tests/watch.test.ts`: 27 passed. `pnpm typecheck` and `pnpm build`: passed. The staged integration and documentation `git diff --check` passed.
+- GUI `npm test`: 47 passed; Windows `cargo test --locked --offline`: 26 passed; `npm run build`: passed. Existing GUI commits for the inbox and notification implementation are ancestors of the GUI `main` head named above. These checks do not establish installed Windows notification-action runtime behavior.
+- The pre-existing backend CHANGE-014 draft and CHANGE-015 working changes were preserved. Nineteen pre-existing file fingerprints, including the draft and all untracked files recorded before integration, were unchanged; the shared CLI file retained the same CHANGE-015 hunks after the CHANGE-014 registration was applied. The source worktree and GUI's pre-existing untracked files were not cleaned up.
+- Actual Windows notification-button activation and post-dispatch failure recovery remain unverified as documented in the GUI's `docs/verification/artifacts/change-014/notification-direct-actions.md`. No push, install, restart or deployment was performed by this integration.
