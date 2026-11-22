@@ -65,6 +65,8 @@ The phone can receive push without Headscale connected, but opening/fetching the
 2. **S2 — Delivery:** broker-local invalidation listener registered before baseline, coalesced bounded Inbox snapshots, short-TTL generic sends with `web-push`, no queue/polling, cleanup on unsubscribe/expiry/`404`/`410`.
 3. **S3 — Verification/docs:** focused broker/route/client tests; repeat real installed Android Chrome background push and notification-click smoke using production integration; update operator guidance for permissions, transport and Headscale dependency.
 
+**R1 — Subscription reconciliation repair:** Before S3 deployment, reconcile the complete browser subscription and VAPID key with the current session, support explicit re-registration after key replacement, and prevent an old session's disable operation from changing a new session's subscription.
+
 Implementation belongs only to `chat-to-codex`. Do not modify `chat-to-codex-gui`, unrelated project code or public infrastructure. Commit/push/deploy are separate steps.
 
 ## 8. Acceptance criteria
@@ -89,4 +91,4 @@ Primary references:
 - [web.dev — Push notifications overview](https://web.dev/articles/push-notifications-overview)
 - [web.dev — Web Push protocol](https://web.dev/articles/push-notifications-web-push-protocol)
 
-**Delivery state:** S0, S1 and S2 completed locally on 2026-11-22; S3 remains planned. See [Android POC](../verification/artifacts/change-018/android-poc.md), [S1 validation](../verification/artifacts/change-018/s1-validation.md) and [S2 validation](../verification/artifacts/change-018/s2-validation.md). No production push implementation is deployed; the complete integration still requires Android smoke verification.
+**Delivery state:** S0, S1, S2 and R1 completed locally on 2026-11-22; S3 remains planned. See [Android POC](../verification/artifacts/change-018/android-poc.md), [S1 validation](../verification/artifacts/change-018/s1-validation.md), [S2 validation](../verification/artifacts/change-018/s2-validation.md) and [R1 validation](../verification/artifacts/change-018/r1-validation.md). No production push implementation is deployed; the complete integration still requires Android smoke verification.

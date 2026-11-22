@@ -18,6 +18,10 @@ export const pushJavascript = `"use strict";
   let active = false, generation = 0, current = null, busy = false;
   const headers = {"Content-Type":"application/json", "X-C2C-CSRF":"1"};
   const supported = () => "Notification" in window && "serviceWorker" in navigator && "PushManager" in window;
+  const subscriptionKey = subscription => {
+    const key = subscription?.options?.applicationServerKey;
+    return key ? btoa(String.fromCharCode(...new Uint8Array(key))).split("+").join("-").split("/").join("_").replace(/=+$/, "") : null;
+  };
   function show(state, explanation = "") { button.textContent = "Notifications: " + state; message.textContent = explanation; button.disabled = busy || state === "Unsupported" || state === "Blocked"; }
   async function post(path, body) {
     const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 8000);
@@ -39,10 +43,10 @@ export const pushJavascript = `"use strict";
       const registration = await navigator.serviceWorker.getRegistration("/");
       const subscription = registration ? await registration.pushManager.getSubscription() : null;
       if (!active || version !== generation) return;
-      const result = await post("/push/status", {endpoint:subscription ? subscription.endpoint : ""});
+      const result = await post("/push/status", {subscription:subscription ? subscription.toJSON() : null});
       if (!active || version !== generation) return;
-      if (typeof result.registered !== "boolean") throw new Error("Invalid status");
-      current = result.registered === true ? subscription : null;
+      if (typeof result.registered !== "boolean" || (result.publicKey !== null && typeof result.publicKey !== "string") || (result.registered && !result.publicKey)) throw new Error("Invalid status");
+      current = result.registered === true && subscriptionKey(subscription) === result.publicKey && typeof result.publicKey === "string" ? subscription : null;
       show(current ? "On" : "Off", subscription && !current ? "Tap to register this browser again." : "");
     } catch { if (active && version === generation) show("Unavailable", "Try again when the private connection is available."); }
   }
@@ -53,8 +57,10 @@ export const pushJavascript = `"use strict";
     busy = true; button.disabled = true;
     try {
       if (current) {
-        await post("/push/unsubscribe", {endpoint:current.endpoint});
-        if (!await current.unsubscribe()) throw new Error("Unsubscribe failed");
+        const subscription = current;
+        await post("/push/unsubscribe", {endpoint:subscription.endpoint});
+        checkSession();
+        if (!await subscription.unsubscribe()) throw new Error("Unsubscribe failed");
         current = null;
       } else {
         const permission = await Notification.requestPermission();
@@ -65,6 +71,14 @@ export const pushJavascript = `"use strict";
         await navigator.serviceWorker.register("/sw.js");
         let timer;
         const registration = await Promise.race([navigator.serviceWorker.ready, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("Worker unavailable")), 8000); })]).finally(() => clearTimeout(timer));
+        checkSession();
+        const existing = await registration.pushManager.getSubscription();
+        checkSession();
+        if (existing && subscriptionKey(existing) !== publicKey) {
+          await post("/push/unsubscribe", {endpoint:existing.endpoint});
+          checkSession();
+          if (!await existing.unsubscribe()) throw new Error("Subscription replacement failed");
+        }
         checkSession();
         const subscription = await registration.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:publicKey});
         checkSession();

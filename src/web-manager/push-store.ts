@@ -41,6 +41,8 @@ export class WebPushStore {
     return state.publicKey;
   }
 
+  existingPublicKey(): string | null { return this.read()?.publicKey ?? null; }
+
   has(session: string, endpoint: string): boolean {
     return this.read()?.subscriptions.some(entry => entry.session === session && entry.subscription.endpoint === endpoint) ?? false;
   }

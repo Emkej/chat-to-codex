@@ -98,9 +98,15 @@ export function createWebManagerApp(origin: string, sessions: WebSessions, obser
         pushChanged?.();
         res.status(204).end(); return;
       }
+      if (req.path === "/push/status") {
+        const submitted = (body as { subscription?: unknown }).subscription;
+        if (Object.keys(body).join(",") !== "subscription" || submitted === undefined) { res.status(400).end(); return; }
+        const subscription = submitted === null ? null : parseChromePushSubscription(submitted);
+        if (submitted !== null && !subscription) { res.status(400).end(); return; }
+        res.json({ registered: subscription ? push.matches({ session: identity, subscription }) : false, publicKey: push.existingPublicKey() }); return;
+      }
       const endpoint = (body as { endpoint?: unknown }).endpoint;
       if (Object.keys(body).join(",") !== "endpoint" || typeof endpoint !== "string" || endpoint.length > 2048) { res.status(400).end(); return; }
-      if (req.path === "/push/status") { res.json({ registered: push.has(identity, endpoint) }); return; }
       push.remove(identity, endpoint); pushChanged?.(); res.status(204).end();
     } catch { res.status(503).json({ error: "Notifications unavailable." }); }
   });

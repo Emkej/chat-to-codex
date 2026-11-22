@@ -122,11 +122,14 @@ describe("isolated management handler", () => {
       const ecdh = createECDH("prime256v1"); ecdh.generateKeys();
       const subscription = { endpoint: "https://fcm.googleapis.com/fcm/send/test", keys: { p256dh: ecdh.getPublicKey().toString("base64url"), auth: randomBytes(16).toString("base64url") } };
       expect((await call("/push/subscribe", { method: "POST", headers: auth, body: JSON.stringify(subscription) })).status).toBe(204);
-      const status = await call("/push/status", { method: "POST", headers: auth, body: JSON.stringify({ endpoint: subscription.endpoint }) });
-      expect(JSON.parse(status.body.toString())).toEqual({ registered: true });
+      const status = await call("/push/status", { method: "POST", headers: auth, body: JSON.stringify({ subscription }) });
+      expect(JSON.parse(status.body.toString())).toEqual({ registered: true, publicKey: push.existingPublicKey() });
+      const changed = { ...subscription, keys: { ...subscription.keys, auth: randomBytes(16).toString("base64url") } };
+      const mismatch = await call("/push/status", { method: "POST", headers: auth, body: JSON.stringify({ subscription: changed }) });
+      expect(JSON.parse(mismatch.body.toString()).registered).toBe(false);
       expect((await call("/session/logout", { method: "POST", headers: auth })).status).toBe(204);
       expect(push.has(identity, subscription.endpoint)).toBe(false);
-      expect((await call("/push/status", { method: "POST", headers: auth, body: JSON.stringify({ endpoint: subscription.endpoint }) })).status).toBe(401);
+      expect((await call("/push/status", { method: "POST", headers: auth, body: JSON.stringify({ subscription }) })).status).toBe(401);
     } finally { base = saved; await new Promise<void>(resolve => alternate.close(() => resolve())); }
   });
   it("revokes the session even if push state is corrupt", async () => {
