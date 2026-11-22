@@ -107,8 +107,8 @@ export class CommandRequestStore {
   async visitObserved(signal: AbortSignal, check: () => void, visit: (record: CommandRecord) => void, indexed = false): Promise<void> {
     if (indexed) {
       try {
-        await visitIndexed(this.directory, check, async id => {
-          const value = await this.historyIndex.read(id, {signal, check}) as CommandRecord | null ?? await this.getObserved(id, signal, check);
+        await visitIndexed(this.directory, check, async (id, fallback) => {
+          const value = await this.historyIndex.read(id, {signal, check}) as CommandRecord | null ?? await fallback(() => this.getObserved(id, signal, check));
           if (!value) throw storageError();
           return value;
         }, visit);

@@ -115,7 +115,15 @@ export class CommandRequestService {
     try {
       await this.options.store.visitObserved(budget.signal, () => budget.check(), (record) => {
         if (record.status === 'pending' && Date.parse(record.expiresAt) > now) addInboxItem(page, commandInboxItem(record));
-      });
+      }, true);
+      for (let i = 0; i < page.requests.length; i++) {
+        const candidate = page.requests[i];
+        const record = await this.options.store.getObserved(candidate.request_id, budget.signal, () => budget.check());
+        if (!record || record.status !== 'pending' || JSON.stringify(commandInboxItem(record)) !== JSON.stringify(candidate)) {
+          throw new CommandRequestError('INTERNAL_ERROR', 'Command metadata changed while observing inbox.');
+        }
+        page.requests[i] = commandInboxItem(record);
+      }
       budget.check();
       return page;
     } finally { budget.close(); }

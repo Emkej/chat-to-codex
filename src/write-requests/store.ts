@@ -136,8 +136,8 @@ export class WriteRequestStore {
     budget.check();
     if (indexed) {
       try {
-        await visitIndexed(this.directory, () => budget.check(), async id => {
-          const record = await this.historyIndex.read(id, budget) as WriteRequestRecord | null ?? await this.getObserved(id, budget);
+        await visitIndexed(this.directory, () => budget.check(), async (id, fallback) => {
+          const record = await this.historyIndex.read(id, budget) as WriteRequestRecord | null ?? await fallback(() => this.getObserved(id, budget));
           if (!record) throw storageError(new Error('Write-request record disappeared while observing.'));
           return record;
         }, visit);

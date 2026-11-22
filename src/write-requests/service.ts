@@ -297,9 +297,17 @@ export class WriteRequestService {
     return this.readObserved(options, async (budget, now) => {
       now = options.at ?? now;
       const page = emptyInboxPage();
-      await this.store.visitObserved(budget, (record) => {
-        if (record.status === 'pending' && Date.parse(record.expiresAt!) > now) addInboxItem(page, patchInboxItem(record, options.includeFiles));
+      await this.store.visitHistory(budget, (record) => {
+        if (record.status === 'pending' && Date.parse(record.expiresAt!) > now) addInboxItem(page, patchInboxItem(record));
       });
+      for (let i = 0; i < page.requests.length; i++) {
+        const candidate = page.requests[i];
+        const record = await this.store.getObserved(candidate.request_id, budget);
+        if (!record || record.status !== 'pending' || JSON.stringify(patchInboxItem(record)) !== JSON.stringify(candidate)) {
+          throw new WriteRequestError('WRITE_RECEIPT_PERSIST_FAILED', 'Write-request metadata changed while observing inbox.');
+        }
+        page.requests[i] = patchInboxItem(record, options.includeFiles);
+      }
       budget.check();
       return page;
     });
