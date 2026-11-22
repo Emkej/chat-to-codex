@@ -8,6 +8,7 @@ import { SERVICE_NAME } from '../version.js';
 import { compareInbox, type InboxItem } from '../inbox/contract.js';
 import { terminalSafeJson } from '../terminal/escape.js';
 import { validateInput } from '../command-requests/types.js';
+import { readHistory } from './history.js';
 
 const timestamp = z.string().refine(v => Number.isFinite(Date.parse(v)));
 const common = { request_id: z.string().regex(/^(wr|cr)_[a-f0-9]{24}$/), workspace_id: z.string().min(1).max(4096),
@@ -29,10 +30,10 @@ const patchDetail = z.object({ ...detailBase, kind: z.literal('patch'), status: 
 const commandDetail = z.object({ ...detailBase, kind: z.literal('command'), status: z.enum(['pending','running','completed','failed','interrupted','rejected','expired']),
   expires_at: timestamp, started_at: timestamp.optional(), argv: z.array(z.string()).min(1).max(64), cwd: z.string().min(1), reason: z.string().min(1) }).strict();
 
-class InboxError extends Error { constructor(readonly code: string, message: string) { super(message); } }
-const unavailable = () => new InboxError('INBOX_UNAVAILABLE', 'Running broker is unavailable or its identity does not match the selected profile.');
+export class InboxError extends Error { constructor(readonly code: string, message: string) { super(message); } }
+export const unavailable = () => new InboxError('INBOX_UNAVAILABLE', 'Running broker is unavailable or its identity does not match the selected profile.');
 
-async function boundedFetch(runtime: RuntimeState, route: string, signal: AbortSignal): Promise<unknown> {
+export async function boundedFetch(runtime: RuntimeState, route: string, signal: AbortSignal): Promise<unknown> {
   const response = await fetch(`http://127.0.0.1:${runtime.port}${route}`, { headers: { authorization: `Bearer ${runtime.adminToken}` }, signal, redirect: 'error' });
   if (!response.body) throw unavailable();
   const reader = response.body.getReader(), parts: Uint8Array[] = []; let size = 0;
@@ -123,12 +124,13 @@ export async function readInbox(options: { id?: string; diff?: boolean; expected
 }
 
 export function registerInboxCommand(program: Command): void {
-  program.command('inbox').description('Read the global inbox from the running broker').option('--id <request-id>', 'inspect one request').option('--diff', 'include a pending patch diff').option('--expected-installation <id>', 'require the selected installation').option('--json', 'machine-readable output').action(async (options: { id?: string; diff?: boolean; expectedInstallation?: string; json?: boolean }) => {
+  program.command('inbox').description('Read the global inbox from the running broker').option('--id <request-id>', 'inspect one request').option('--diff', 'include a patch diff').option('--history', 'read local request history').option('--output', 'include retained command output').option('--kind <kind>', 'filter history by kind').option('--workspace <id>', 'filter history by workspace').option('--failures', 'filter history to failures').option('--limit <count>', 'history page size').option('--cursor <cursor>', 'history page cursor').option('--expected-installation <id>', 'require the selected installation').option('--json', 'machine-readable output').action(async (options: { id?: string; diff?: boolean; history?: boolean; output?: boolean; kind?: string; workspace?: string; failures?: boolean; limit?: string; cursor?: string; expectedInstallation?: string; json?: boolean }) => {
     const controller = new AbortController(), cancel = () => controller.abort();
     process.once('SIGINT', cancel); process.once('SIGTERM', cancel);
     try {
       if (!options.json) throw new InboxError('INBOX_INVALID_ARGUMENT', 'The inbox command requires --json.');
-      const result = await readInbox({ ...options, signal: controller.signal, serialize: true });
+      if (!options.history && (options.output || options.kind || options.workspace || options.failures || options.limit || options.cursor)) throw new InboxError('INBOX_INVALID_ARGUMENT', 'History options require --history.');
+      const result = options.history ? await readHistory({ ...options, signal: controller.signal }) : await readInbox({ ...options, signal: controller.signal, serialize: true });
       process.stdout.write(String(result) + '\n');
     } catch (error) {
       const e = error instanceof InboxError ? error : unavailable();
