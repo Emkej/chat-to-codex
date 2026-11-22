@@ -4,11 +4,43 @@ import type { CommandRequestService } from '../command-requests/service.js';
 import { COMMAND_ID } from '../command-requests/types.js';
 import { WriteRequestError } from '../write-requests/types.js';
 import { commandDetail, patchDetail } from '../inbox/details.js';
+import { historyDetail, historyPage, HISTORY_RETENTION_MS } from '../inbox/history.js';
+import { WriteReadBudget } from '../write-requests/read-budget.js';
 
 /** Local-only observation. Aborted clients cancel store traversal; no lifecycle writes. */
 export function createInboxAdminRouter(writes: WriteRequestService, commands: CommandRequestService, guard: RequestHandler): express.Router {
   const router = express.Router();
   router.use(guard);
+  router.get(['/history', '/history/:kind/:id'], async (req, res) => {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    req.once('aborted', abort); res.once('close', abort);
+    let budget: WriteReadBudget | undefined;
+    try {
+      const deadline = Number(req.query.deadline), at = Number(req.query.at), now = Date.now();
+      if (!Number.isFinite(deadline) || deadline <= now || deadline > now + 5000 || !Number.isSafeInteger(at) || at > now || at < now - 5000) throw new Error('Invalid observation time');
+      budget = new WriteReadBudget(controller.signal, deadline - now);
+      const { kind, id } = req.params;
+      if (id !== undefined) {
+        if ((kind !== 'patch' && kind !== 'command') || typeof id !== 'string' || !(kind === 'patch' ? /^wr_[a-f0-9]{24}$/.test(id) : COMMAND_ID.test(id))) throw new Error('Invalid request');
+        const selector = kind === 'patch' ? 'diff' : 'output';
+        if (Object.keys(req.query).some(k => !['deadline', 'at', selector].includes(k)) || (req.query[selector] !== undefined && req.query[selector] !== 'true')) throw new Error('Invalid selector');
+        const detail = await historyDetail(writes, commands, kind, id, req.query[selector] === 'true', budget, Date.now());
+        const serialized = JSON.stringify(detail);
+        budget.check();
+        if (detail.status !== 'running' && (!detail.resolved_at || Date.parse(detail.resolved_at) + HISTORY_RETENTION_MS <= Date.now())) throw new Error('History record unavailable');
+        return void res.type('json').send(serialized);
+      }
+      const { type, workspace, failures, limit, cursor } = req.query;
+      if (Object.keys(req.query).some(k => !['deadline', 'at', 'type', 'workspace', 'failures', 'limit', 'cursor'].includes(k)) ||
+        (type !== undefined && type !== 'patch' && type !== 'command') || (workspace !== undefined && typeof workspace !== 'string') ||
+        (failures !== undefined && failures !== 'true') || typeof limit !== 'string' || !/^[1-9]\d{0,2}$/.test(limit) ||
+        (cursor !== undefined && typeof cursor !== 'string')) throw new Error('Invalid history filters');
+      return void res.json(await historyPage(writes, commands, { kind: type, workspace, failures: failures === 'true', limit: Number(limit), cursor }, budget, Date.now()));
+    } catch {
+      if (!res.headersSent && !res.destroyed) res.status(503).json({ error: 'HISTORY_UNAVAILABLE', message: 'History observation failed or was incomplete.' });
+    } finally { budget?.close(); req.removeListener('aborted', abort); res.removeListener('close', abort); }
+  });
   router.get(['/:kind', '/:kind/:id'], async (req, res) => {
     const controller = new AbortController();
     const abort = () => controller.abort();

@@ -10,6 +10,7 @@ import { CommandRequestService } from "../src/command-requests/service.js";
 import { runCommand, type RunnerOptions } from "../src/command-requests/runner.js";
 import { OUTPUT_BYTES, WINDOW_MS } from "../src/command-requests/types.js";
 import { utf8Tail } from "../src/command-requests/output.js";
+import { WriteReadBudget } from "../src/write-requests/read-budget.js";
 import { makeTmpDir } from "./helpers.js";
 
 async function fixture(extra: { now?: () => number; runnerOptions?: RunnerOptions } = {}) {
@@ -150,6 +151,11 @@ describe("command domain and exact runner", () => {
     await f.service.approve(r.id);
     await vi.waitFor(() => expect(f.store.get(r.id)?.status).toBe("completed"));
     expect(f.service.get(r.id).status).toBe("running");
+    const budget = new WriteReadBudget();
+    const observed: string[] = [];
+    try { await f.service.visitHistory(budget, record => { if (record.id === r.id) observed.push(record.status); }); }
+    finally { budget.close(); }
+    expect(observed).toEqual(["running"]);
     await expect(f.service.approve(second.id)).rejects.toMatchObject({ code: "COMMAND_BUSY" });
     await f.service.close();
   });
@@ -162,6 +168,8 @@ describe("command domain and exact runner", () => {
     now += WINDOW_MS - 1; expect(f.service.get(r.id).status).toBe("expired");
     now++; expect(() => f.service.get(r.id)).toThrow(expect.objectContaining({ code: "COMMAND_RESULT_UNAVAILABLE" }));
     expect(fs.readFileSync(file)).toEqual(bytes);
+    await f.create(); expect(fs.existsSync(file)).toBe(true);
+    now = Date.parse(r.expiresAt) + 30 * 24 * WINDOW_MS;
     await f.create(); expect(fs.existsSync(file)).toBe(false);
   });
   it("validates the whole history before pruning any expired records", async () => {
@@ -276,7 +284,7 @@ describe("command domain and exact runner", () => {
     expect((await f.service.reject(target.id)).status).toBe("rejected");
     expect(writesAtYield).toBe(1);
     for (const id of ids) expect(f.store.get(id)).toMatchObject({ status: "expired", resolvedAt: target.expiresAt });
-    now += WINDOW_MS;
+    now += 30 * 24 * WINDOW_MS;
     await f.create();
     for (const id of ids) expect(f.store.get(id)).toBeNull();
     await f.service.close();

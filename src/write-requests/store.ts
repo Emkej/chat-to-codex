@@ -30,7 +30,9 @@ function isRecord(value: unknown): value is WriteRequestRecord {
   if (record.status === "pending") return record.approvalMode === "manual-local" && typeof record.patch === "string"
     && Buffer.byteLength(record.patch, "utf8") <= MAX_PATCH_BYTES
     && typeof record.expiresAt === "string" && Number.isFinite(Date.parse(record.expiresAt));
-  return isTerminal(record.status) && record.patch === undefined && typeof record.resolvedAt === "string";
+  return isTerminal(record.status) && (record.patch === undefined ||
+    (typeof record.patch === "string" && Buffer.byteLength(record.patch, "utf8") <= MAX_PATCH_BYTES)) &&
+    typeof record.resolvedAt === "string" && Number.isFinite(Date.parse(record.resolvedAt));
 }
 
 function decodeRecord(text: string, id: string): WriteRequestRecord {
@@ -46,6 +48,7 @@ function decodeRecord(text: string, id: string): WriteRequestRecord {
 /** Atomic, owner-only JSON storage. Lifecycle and approval policy stay in the service. */
 export class WriteRequestStore {
   readonly directory: string;
+  revision = 0;
 
   constructor(stateDir = getStateDir(), private readonly onChange?: () => void) {
     try {
@@ -169,7 +172,7 @@ export class WriteRequestStore {
     }
   }
 
-  private changed(): void { try { this.onChange?.(); } catch { /* Notification cannot change persistence outcome. */ } }
+  private changed(): void { this.revision++; try { this.onChange?.(); } catch { /* Notification cannot change persistence outcome. */ } }
 
   private writeAtomic(file: string, record: WriteRequestRecord, createOnly: boolean): void {
     const temp = path.join(this.directory, "." + record.id + "." + process.pid + "." + randomBytes(8).toString("hex") + ".tmp");
@@ -198,7 +201,7 @@ export class WriteRequestStore {
 }
 
 export function terminalRecord(record: WriteRequestRecord, status: Exclude<WriteRequestStatus, "pending">, now: string, code?: string): WriteRequestRecord {
-  const { patch: _patch, expiresAt: _expiresAt, resolutionCode: _oldCode, ...rest } = record;
+  const { expiresAt: _expiresAt, resolutionCode: _oldCode, ...rest } = record;
   return {
     ...rest,
     status,
@@ -212,5 +215,5 @@ export function terminalExpired(record: WriteRequestRecord, now: string): boolea
 }
 
 export function terminalReceiptPastRetention(record: WriteRequestRecord, cutoff: string): boolean {
-  return TERMINAL_STATUSES.has(record.status) && Date.parse(record.resolvedAt ?? "") < Date.parse(cutoff);
+  return TERMINAL_STATUSES.has(record.status) && Date.parse(record.resolvedAt ?? "") <= Date.parse(cutoff);
 }

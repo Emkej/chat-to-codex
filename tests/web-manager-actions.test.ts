@@ -36,7 +36,7 @@ describe("web patch delegation", () => {
       await expect(actions.dispatch(rejected.id, "approve", randomUUID())).rejects.toThrow();
       const expired = await broker.writeRequests!.createManualRequest({ workspaceId, patch: "--- a/file.txt\n+++ b/file.txt\n@@ -1 +1 @@\n-external\n+later\n" });
       const store = new WriteRequestStore(stateDir);
-      store.update({ ...store.get(expired.id)!, expiresAt: "2020-01-01T00:00:00.000Z" });
+      store.update({ ...store.get(expired.id)!, expiresAt: new Date(Date.now() - 60_000).toISOString() });
       await expect(actions.dispatch(expired.id, "approve", randomUUID())).rejects.toThrow("expired");
       expect((await broker.writeRequests!.observeRequest(expired.id, workspaceId)).status).toBe("expired");
       expect(fs.readFileSync(path.join(root, "file.txt"), "utf8")).toBe("external\n");

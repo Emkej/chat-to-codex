@@ -308,7 +308,7 @@ describe("unified text patch preparation", () => {
 });
 
 describe("write-request lifecycle", () => {
-  it("persists a pending request, applies it once, and scrubs the terminal receipt", async () => {
+  it("retains the original patch privately while keeping terminal receipts body-free", async () => {
     const root = directory("request-apply");
     const state = directory("request-state");
     write(root, "file.txt", "before\n");
@@ -326,7 +326,7 @@ describe("write-request lifecycle", () => {
     expect((await service.getRequest(pending.id, true)).patch).toBeUndefined();
     const recordFile = path.join(state, "write-requests", pending.id + ".json");
     expect(fs.statSync(recordFile).mode & 0o777).toBe(0o600);
-    expect(fs.readFileSync(recordFile, "utf8")).not.toContain('"patch":');
+    expect(JSON.parse(fs.readFileSync(recordFile, "utf8")).patch).toBe(updatePatch());
   });
 
   it("replaces request records atomically in the same directory", () => {
@@ -983,7 +983,7 @@ describe("write-request lifecycle", () => {
     expect(fs.readFileSync(path.join(root, "file.txt"), "utf8")).toBe("after\n");
   });
 
-  it("expires pending requests and removes terminal history after seven days", async () => {
+  it("expires at the original deadline and prunes terminal history at thirty days", async () => {
     const root = directory("request-expiry");
     const state = directory("request-expiry-state");
     write(root, "file.txt", "before\n");
@@ -993,7 +993,10 @@ describe("write-request lifecycle", () => {
     now += 61 * 60 * 1000;
     await expect(service.approveManualRequest(pending.id)).rejects.toMatchObject({ code: "WRITE_REQUEST_EXPIRED" });
     expect((await service.getRequest(pending.id, true)).patch).toBeUndefined();
-    now += 8 * 24 * 60 * 60 * 1000;
+    expect((await service.getRequest(pending.id)).resolvedAt).toBe(pending.expiresAt);
+    now = Date.parse(pending.expiresAt!) + 30 * 24 * 60 * 60 * 1000 - 1;
+    expect(await service.listRequests()).toHaveLength(1);
+    now++;
     expect(await service.listRequests()).toEqual([]);
   });
 });

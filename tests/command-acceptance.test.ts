@@ -109,7 +109,7 @@ describe.skipIf(process.platform !== "linux")("Linux command acceptance", () => 
     await f.service.reject(old.id);
     const file = path.join(f.store.directory, old.id + ".json"), bytes = fs.readFileSync(file);
     // Keep the operation target pending across the retention cutoff.
-    f.store.update({ ...next, expiresAt: new Date(Date.parse(next.expiresAt) + WINDOW_MS).toISOString() });
+    f.store.update({ ...next, expiresAt: new Date(Date.parse(next.expiresAt) + 30 * 24 * WINDOW_MS).toISOString() });
     if (trigger === "terminal") {
       f.store.update({ ...next, argv: [process.execPath, "-e", "setTimeout(()=>{},150)"] });
       await f.service.approve(next.id);
@@ -118,6 +118,7 @@ describe.skipIf(process.platform !== "linux")("Linux command acceptance", () => 
     f.advance(1);
     expect(() => f.service.get(old.id)).toThrow(expect.objectContaining({ code: "COMMAND_RESULT_UNAVAILABLE" }));
     f.service.listPending(); expect(fs.readFileSync(file)).toEqual(bytes);
+    f.advance(30 * 24 * WINDOW_MS - WINDOW_MS);
     if (trigger === "startup") await new CommandRequestService(f.options).initialize();
     if (trigger === "create") await f.create();
     if (trigger === "approve") await f.service.approve(next.id);

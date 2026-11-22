@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { addInboxItem, emptyInboxPage, patchInboxItem, type InboxPage } from "../inbox/contract.js";
+import { HISTORY_RETENTION_MS } from "../inbox/retention.js";
 import { LifecycleMutex } from "./lifecycle-mutex.js";
 import { WriteReadBudget } from "./read-budget.js";
 import { observePending, observeRequest, type WriteObservationOptions, type PendingObservation } from "./observation.js";
@@ -52,7 +53,6 @@ export interface ListWriteRequestsOptions {
 export type WriteRequestDetails = WriteRequestReceipt & { patch?: string };
 
 const PENDING_TTL_MS = 60 * 60 * 1000;
-const TERMINAL_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 
 function targetError(error: unknown): WriteRequestError {
   if (error instanceof WriteRequestError) return error;
@@ -293,6 +293,16 @@ export class WriteRequestService {
     return this.readObserved(options, (budget, now) => observeRequest(this.store, budget, now, id, workspaceId, includePatch));
   }
 
+  async visitHistory(budget: WriteReadBudget, visit: (record: WriteRequestRecord) => void): Promise<void> {
+    await this.store.visitObserved(budget, visit);
+  }
+
+  historyRevision(): number { return this.store.revision; }
+
+  async getHistoryRecord(id: string, budget: WriteReadBudget): Promise<WriteRequestRecord | null> {
+    return this.store.getObserved(id, budget);
+  }
+
   private async readObserved<T>(options: WriteObservationOptions, read: (budget: WriteReadBudget, now: number) => Promise<T>): Promise<T> {
     const budget = new WriteReadBudget(options.signal, options.timeoutMs);
     try {
@@ -309,7 +319,7 @@ export class WriteRequestService {
     return this.mutex.run(async () => {
       if (!this.blockedByRollback) this.expireAndPruneLocked();
       const record = this.requireRequest(id);
-      return { ...toReceipt(record), ...(includePatch && record.patch !== undefined ? { patch: record.patch } : {}) };
+      return { ...toReceipt(record), ...(includePatch && record.status === "pending" && record.patch !== undefined ? { patch: record.patch } : {}) };
     });
   }
 
@@ -383,10 +393,12 @@ export class WriteRequestService {
   private expireAndPruneLocked(): void {
     const now = this.now();
     const nowIso = new Date(now).toISOString();
-    const cutoff = new Date(now - TERMINAL_RETENTION_MS).toISOString();
+    const cutoff = new Date(now - HISTORY_RETENTION_MS).toISOString();
     for (const record of this.store.list()) {
       if (terminalExpired(record, nowIso)) {
-        this.store.update(terminalRecord(record, "expired", nowIso, "WRITE_REQUEST_EXPIRED"));
+        const expired = terminalRecord(record, "expired", record.expiresAt!, "WRITE_REQUEST_EXPIRED");
+        if (terminalReceiptPastRetention(expired, cutoff)) this.store.remove(record.id);
+        else this.store.update(expired);
       } else if (terminalReceiptPastRetention(record, cutoff)) {
         this.store.remove(record.id);
       }

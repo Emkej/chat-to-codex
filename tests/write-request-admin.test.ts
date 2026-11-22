@@ -65,7 +65,7 @@ describe("local write-request admin API", () => {
     expect(forwarded.response.status).toBe(404);
   });
 
-  it("creates, inspects, approves, rejects, and scrubs terminal request patches", async () => {
+  it("creates, inspects, approves, rejects, and hides terminal patches from ordinary receipts", async () => {
     const created = await adminRequest("/admin/write-requests", "POST", {
       workspaceId,
       patch: updatePatch("before", "after"),
@@ -159,7 +159,8 @@ describe("local write-request admin API", () => {
     const id = String(created.data.id);
     const store = new WriteRequestStore(stateDir);
     const pending = store.get(id) as WriteRequestRecord;
-    store.update({ ...pending, expiresAt: "2020-01-01T00:00:00.000Z" });
+    const expiresAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    store.update({ ...pending, expiresAt });
 
     const expired = await adminRequest(`/admin/write-requests/${id}/approve`, "POST");
 
@@ -168,9 +169,9 @@ describe("local write-request admin API", () => {
     const persisted = store.get(id);
     expect(persisted).toMatchObject({
       status: "expired",
-      resolutionCode: "WRITE_REQUEST_EXPIRED",
+      resolutionCode: "WRITE_REQUEST_EXPIRED", resolvedAt: expiresAt,
     });
-    expect(persisted).not.toHaveProperty("patch");
+    expect(persisted?.patch).toBe(updatePatch("after", "expired-result"));
     const terminal = await adminRequest(`/admin/write-requests/${id}?includePatch=true`);
     expect(terminal.data.status).toBe("expired");
     expect(terminal.data.resolutionCode).toBe("WRITE_REQUEST_EXPIRED");

@@ -47,6 +47,26 @@ function command(i: number, expiresAt = date(3600000)) {
 }
 
 describe('read-only global inbox', () => {
+  it('serves local history only through the admin guard with opt-in retained patch', async () => {
+    const { writes } = await fixture();
+    writes.create(terminalRecord(patch(3), 'rejected', date(-1000)));
+    const query = () => `deadline=${Date.now() + 4000}&at=${Date.now()}`;
+    const base = broker!.localBaseUrl() + '/admin/inbox/history';
+    expect((await fetch(`${base}?${query()}&limit=10`)).status).toBe(404);
+    const headers = { authorization: `Bearer ${broker!.adminToken}` };
+    const listing = await fetch(`${base}?${query()}&limit=10`, { headers });
+    expect(listing.status).toBe(200);
+    const page = await listing.json();
+    expect(page.requests).toHaveLength(1);
+    expect(JSON.stringify(page)).not.toContain('diff payload');
+    const detail = await fetch(`${base}/patch/${id('wr', 3)}?${query()}&diff=true`, { headers });
+    expect(await detail.json()).toMatchObject({ status: 'rejected', diff: 'diff payload' });
+    expect((await fetch(`${base}?${query()}&limit=10&failures=invalid`, { headers })).status).toBe(503);
+    const cutoffRecord = terminalRecord(patch(5), 'rejected', new Date(Date.now() - 30 * 24 * 60 * 60 * 1000 - 1000).toISOString());
+    writes.create(cutoffRecord);
+    const backdated = `deadline=${Date.now() + 4000}&at=${Date.now() - 2000}`;
+    expect((await fetch(`${base}/patch/${cutoffRecord.id}?${backdated}&diff=true`, { headers })).status).toBe(503);
+  });
   it('creates isolated test patches for the verified installation without applying them', async () => {
     const { state } = await fixture();
     const installation = broker!.installation.installationId;

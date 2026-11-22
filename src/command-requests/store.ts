@@ -39,6 +39,7 @@ function storageError(): CommandRequestError {
 /** Installation writer lease is held by the broker; this store introduces no second owner. */
 export class CommandRequestStore {
   readonly directory: string;
+  revision = 0;
   constructor(stateDir: string, private readonly onChange?: () => void) {
     fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
     this.directory = path.join(fs.realpathSync(stateDir), "command-requests");
@@ -116,7 +117,7 @@ export class CommandRequestStore {
   create(record: CommandRecord): void { this.persist(record, true); }
   update(record: CommandRecord): void { this.persist(record, false); }
   remove(id: string): void { fs.unlinkSync(this.file(id)); this.changed(); }
-  private changed(): void { try { this.onChange?.(); } catch { /* Notification cannot change persistence outcome. */ } }
+  private changed(): void { this.revision++; try { this.onChange?.(); } catch { /* Notification cannot change persistence outcome. */ } }
   private persist(record: CommandRecord, create: boolean): void {
     const file = this.file(record.id);
     const temp = path.join(this.directory, `.${record.id}.${randomBytes(8).toString("hex")}.tmp`);

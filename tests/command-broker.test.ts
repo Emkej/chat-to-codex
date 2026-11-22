@@ -97,6 +97,16 @@ describe("command broker security and public contracts", () => {
     const metadata = json(await c.callTool({ name: "get_command_request", arguments: { request_id: created.request_id, max_output_bytes: 0 } }));
     expect(metadata.stdout).toBe(""); expect(metadata.stdout_response_truncated).toBe(true);
     expect((await admin(`/${created.request_id}/approve`, "POST")).status).toBe(409);
+    const store = new CommandRequestStore(state), stored = store.get(created.request_id)!;
+    const older = new Date(Date.now() - WINDOW_MS - 1000).toISOString();
+    store.update({ ...stored, startedAt: older, resolvedAt: older });
+    const publicResult = await c.callTool({ name: "get_command_request", arguments: { request_id: created.request_id } });
+    expect(publicResult.isError).toBe(true);
+    expect(json(publicResult).error).toBe("COMMAND_RESULT_UNAVAILABLE");
+    const at = Date.now();
+    const local = await fetch(broker.localBaseUrl() + `/admin/inbox/history/command/${created.request_id}?deadline=${at + 4000}&at=${at}&output=true`, { headers: { authorization: `Bearer ${broker.adminToken}` } });
+    expect(local.status).toBe(200);
+    expect(await local.json()).toMatchObject({ stdout: 'result\n', exit_code: 2 });
   });
   it("handles zero/one/multiple selection and explicit unknown targets for both tools", async () => {
     const c = await client();

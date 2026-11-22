@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { addInboxItem, commandInboxItem, emptyInboxPage, type InboxPage } from "../inbox/contract.js";
+import { HISTORY_RETENTION_MS } from "../inbox/retention.js";
 import { WriteReadBudget } from "../write-requests/read-budget.js";
 import type { Workspace } from "../workspace/manager.js";
 import { signalLinuxProcessIdentity } from "../broker/process-identity.js";
@@ -63,7 +64,7 @@ export class CommandRequestService {
     await this.options.store.visitObserved(signal, () => {}, (stored) => {
       if (stored.id === this.active?.record.id) return;
       const record = this.project(stored, now);
-      if (terminal(record) && Date.parse(record.resolvedAt!) + WINDOW_MS <= now) changes.push({ id: record.id });
+      if (terminal(record) && Date.parse(record.resolvedAt!) + HISTORY_RETENTION_MS <= now) changes.push({ id: record.id });
       else if (stored.status !== record.status) changes.push({ id: record.id, expired: record });
     });
     for (const [index, change] of changes.entries()) {
@@ -121,6 +122,25 @@ export class CommandRequestService {
       budget.check();
       return record;
     } finally { budget.close(); }
+  }
+  async visitHistory(budget: WriteReadBudget, visit: (record: CommandRecord) => void): Promise<void> {
+    this.requireReady();
+    // A write-then-error can leave a terminal file while the authoritative claim remains running.
+    const pinned = this.blocked ? this.active : undefined;
+    let sawPinned = false;
+    await this.options.store.visitObserved(budget.signal, () => budget.check(), record => {
+      if (pinned && record.id === pinned.record.id) { sawPinned = true; visit(pinned.record); }
+      else visit(record);
+    });
+    if ((this.blocked ? this.active : undefined) !== pinned || (pinned && !sawPinned)) {
+      throw new CommandRequestError('INTERNAL_ERROR', 'Command history changed during observation.');
+    }
+  }
+  historyRevision(): number { return this.options.store.revision; }
+  async getHistoryRecord(id: string, budget: WriteReadBudget): Promise<CommandRecord | null> {
+    this.requireReady();
+    const pinned = this.blocked && this.active?.record.id === id ? this.active.record : undefined;
+    return pinned ?? this.options.store.getObserved(id, budget.signal, () => budget.check());
   }
   private cwd(workspaceId: string, worktreeId: string | undefined, cwd: string): { abs: string; rel: string } {
     let target: CommandTarget;
