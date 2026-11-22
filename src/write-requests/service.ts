@@ -133,8 +133,8 @@ export class WriteRequestService {
   }
 
   /** Reconcile expired requests and prune aged receipts before the broker serves reads. */
-  async initialize(): Promise<void> {
-    await this.mutex.run(async () => { await this.store.sweepHistoryIndex(); await this.expireAndPruneLocked(true); });
+  async initialize(progress?: () => void): Promise<void> {
+    await this.mutex.run(async () => { await this.store.sweepHistoryIndex(progress); await this.expireAndPruneLocked(true, progress); });
   }
 
   async createManualRequest(input: { workspaceId: string; worktreeId?: string; patch: string }): Promise<WriteRequestReceipt> {
@@ -460,7 +460,7 @@ export class WriteRequestService {
     throw failure;
   }
 
-  private async expireAndPruneLocked(rebuildIndex = false): Promise<void> {
+  private async expireAndPruneLocked(rebuildIndex = false, progress?: () => void): Promise<void> {
     const now = this.now();
     const nowIso = new Date(now).toISOString();
     const cutoff = new Date(now - HISTORY_RETENTION_MS).toISOString();
@@ -475,9 +475,10 @@ export class WriteRequestService {
     else await this.store.visitMaintenance(record => {
       if (rebuildIndex) seed.push(compact(record));
       if (terminalExpired(record, nowIso) || terminalReceiptPastRetention(record, cutoff)) candidates.push(record.id);
+      progress?.();
     }, rebuildIndex);
     if (rebuildIndex) {
-      try { this.catalog = new HistoryCatalog(seed); } catch { this.catalog = undefined; }
+      try { this.catalog = await HistoryCatalog.build(seed, progress); } catch { this.catalog = undefined; }
       this.store.onHistoryChange = (id, record) => {
         try { if (record) this.catalog?.put(record); else this.catalog?.remove(id); }
         catch { this.catalog = undefined; }
@@ -498,6 +499,7 @@ export class WriteRequestService {
       } else if (terminalReceiptPastRetention(record, cutoff)) {
         this.store.remove(record.id);
       }
+      progress?.();
       if (index + 1 < candidates.length) await new Promise<void>(resolve => setImmediate(resolve));
     }
   }

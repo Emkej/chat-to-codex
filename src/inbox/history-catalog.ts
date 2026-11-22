@@ -18,6 +18,16 @@ export class HistoryCatalog {
     for (const record of records) this.put(record);
   }
 
+  static async build(records: RecordType[], progress?: () => void): Promise<HistoryCatalog> {
+    const catalog = new HistoryCatalog([]);
+    for (let i = 0; i < records.length; i++) {
+      catalog.put(records[i]);
+      if ((i + 1) % 256 === 0) { progress?.(); await new Promise<void>(resolve => setImmediate(resolve)); }
+    }
+    progress?.();
+    return catalog;
+  }
+
   remove(id: string): void {
     const entry = this.entries.get(id);
     if (!entry) return;

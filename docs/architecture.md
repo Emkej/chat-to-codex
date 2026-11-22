@@ -164,6 +164,11 @@ idle/stopped brokers can retain files indefinitely. Command initialization
 failure omits this capability while keeping patch tools and unrelated reads
 available.
 
+The broker starter treats its default 20-second deadline as an idle limit while
+the spawned broker reports completed recovery work over its private IPC channel.
+An explicit startup timeout remains absolute. Recovery still completes before
+the listener opens; see [the startup progress decision](adr/broker-startup-progress.md).
+
 SPEC-002 V1 write ownership is supported only on Linux/WSL, where the broker
 uses `flock`. Other platforms fail closed with `WRITE_OWNER_UNAVAILABLE`;
 Windows support is deferred to future separately validated work, and macOS is

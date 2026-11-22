@@ -635,6 +635,49 @@ describe("verified installation broker process transitions", () => {
     });
     expect(mockedSpawn).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps waiting past the default deadline when the spawned broker reports recovery progress", async () => {
+    let clock = 0;
+    const monotonic = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    mockedSpawn.mockImplementationOnce(() => {
+      const pid = nextPid++, child = new EventEmitter() as EventEmitter & {pid:number;exitCode:number|null;unref:()=>void};
+      child.pid = pid; child.exitCode = null; child.unref = vi.fn();
+      setTimeout(() => {clock = 15_000; child.emit('message', 'c2c-startup-progress-v1');}, 20);
+      setTimeout(() => {clock = 30_000; child.emit('message', 'c2c-startup-progress-v1');}, 50);
+      setTimeout(() => commitSpawnedBroker(pid), 70);
+      return child as never;
+    });
+    try {
+      expect((await ensureBrokerRuntime()).pid).toBeGreaterThan(0);
+      expect(clock).toBe(30_000);
+      expect(mockedSpawn).toHaveBeenCalledTimes(1);
+    } finally {monotonic.mockRestore();}
+  });
+
+  it("still fails a stalled startup after its idle deadline", async () => {
+    let clock = 0;
+    const monotonic = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    mockedSpawn.mockImplementationOnce(() => {
+      const child = new EventEmitter() as EventEmitter & {pid:number;exitCode:number|null;unref:()=>void};
+      child.pid = nextPid++; child.exitCode = null; child.unref = vi.fn();
+      setTimeout(() => {clock = 20_001;}, 20);
+      return child as never;
+    });
+    try {await expect(ensureBrokerRuntime()).rejects.toMatchObject({code:'startup-timeout'});}
+    finally {monotonic.mockRestore();}
+  });
+
+  it("disconnects the progress channel without killing the broker when a wait is cancelled", async () => {
+    const controller = new AbortController(), disconnect = vi.fn();
+    mockedSpawn.mockImplementationOnce(() => {
+      const child = new EventEmitter() as EventEmitter & {pid:number;exitCode:number|null;unref:()=>void;connected:boolean;disconnect:()=>void};
+      child.pid = nextPid++; child.exitCode = null; child.unref = vi.fn(); child.connected = true; child.disconnect = disconnect;
+      setTimeout(() => controller.abort(new Error('cancel wait')), 20);
+      return child as never;
+    });
+    await expect(ensureBrokerRuntime({signal:controller.signal})).rejects.toMatchObject({code:'cancelled'});
+    expect(disconnect).toHaveBeenCalledOnce(); expect(killSpy).not.toHaveBeenCalled();
+  });
 });
 
 describe("Manager-facing installation lifecycle", () => {

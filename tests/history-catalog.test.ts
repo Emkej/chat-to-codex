@@ -16,6 +16,13 @@ function expected(records: RecordType[], workspace?: string, failures = false) {
 }
 
 describe('ordered history catalog', () => {
+  it('reports completed catalog batches and produces the same ordering', async () => {
+    const records = Array.from({length:600}, (_, i) => record(i));
+    let ticks = 0;
+    const catalog = await HistoryCatalog.build(records, () => {ticks++;});
+    expect(ticks).toBe(3);
+    expect(catalog.page(undefined, false, undefined, 1000, now).rows).toEqual(expected(records));
+  });
   it('selects pending and retention candidates at exact cutoffs and tracks updates', () => {
     const active = {...record(0), expiresAt:iso(now + 1)} as RecordType;
     const expired = {...record(4), expiresAt:iso(now)} as RecordType;

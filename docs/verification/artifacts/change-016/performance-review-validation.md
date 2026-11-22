@@ -57,3 +57,11 @@ On 2026-11-22, isolated synthetic WSL stores with warm caches measured the follo
 Startup still reads all authoritative command files and is therefore linear; the observed 20,000-record run is below the 20-second broker startup deadline, but larger stores or slower storage can still exceed it. Inbox and manager observations iterate pending metadata, not retained terminal records, and re-read selected sources. Large pending or cleanup sets yield every 256 entries. Fallbacks still perform validated scans and can be slower. These measurements exclude production traffic and are not latency guarantees.
 
 `pnpm exec vitest run --maxWorkers=1` passed **761 tests in 77 files**; `pnpm typecheck`, `pnpm build`, and `git diff --check` passed. Independent review found the initial synchronous pending traversal needed cancellation and event-loop yielding; the corrected path has a focused cancellation test. The two integration fixtures that previously wrote through separate stores now use the broker-owned writer, consistent with the accepted single-writer contract.
+
+## Progress-aware startup follow-up
+
+On 2026-11-22, an isolated WSL fixture contained 40,000 terminal command JSON files and one durable running claim. The real `ensureBrokerRuntime` path spawned its broker, validated the records, rebuilt the catalog and returned a verified runtime in **30,728 ms**: beyond the former fixed 20-second limit. The running claim was reconciled to `interrupted` / `BROKER_RESTART`. The synthetic broker was stopped and its state removed. This is one end-to-end observation, not a latency guarantee.
+
+The default timeout now measures 20 seconds without completed recovery progress; an explicit caller timeout remains absolute. A stalled individual operation can still reach the idle limit. Targeted tests cover valid and invalid progress, a simulated startup beyond 20 seconds, a stalled child, cancellation, catalog batching and a real IPC child continuing after its parent disconnects.
+
+`pnpm exec vitest run --maxWorkers=1` passed **768 tests in 78 files**. `pnpm typecheck`, `pnpm build`, and `git diff --check` passed. Independent review found no remaining concrete IPC or recovery issue.

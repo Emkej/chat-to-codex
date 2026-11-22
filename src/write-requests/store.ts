@@ -171,7 +171,7 @@ export class WriteRequestStore {
     await this.visitRecords(budget, record => { visit(record); if (rebuildIndex) this.historyIndex.save(record); }, true);
   }
 
-  async sweepHistoryIndex(): Promise<void> { await this.historyIndex.sweep(); }
+  async sweepHistoryIndex(progress?: () => void): Promise<void> { await this.historyIndex.sweep(progress); }
 
   private async visitObservedFile(id: string, budget: ReadControl, visit: (record: WriteRequestRecord) => void): Promise<void> {
     const record = await this.getObserved(id, budget);

@@ -45,6 +45,7 @@ import { closeWebManager, listenWebManager } from "../web-manager/listener.js";
 import { WebObservation } from "../web-manager/observation.js";
 import { WebPatchActions } from "../web-manager/actions.js";
 import { startWebForward, type WebForward, type WebForwardOptions } from "../web-manager/ssh-forward.js";
+import { createStartupProgressReporter } from "./startup-progress.js";
 
 export const CONNECTOR_DISPLAY_NAME = "Chat to Codex";
 
@@ -145,6 +146,7 @@ const mcpBodyParserErrorHandler: ErrorRequestHandler = (error, _req, res, next) 
  */
 export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
   const logger = opts.logger ?? nullLogger;
+  const progress = createStartupProgressReporter();
   const brokerIdentity = captureBrokerRuntimeIdentity();
   const stateDir = opts.stateDir ?? getStateDir();
   const host = opts.host ?? DEFAULT_HOST;
@@ -407,6 +409,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
   try {
     if (process.platform === "linux") {
       writeOwner = await acquireWriteOwner(stateDir);
+      progress?.();
       lifecycle = new WriteRequestService({
         store: new WriteRequestStore(stateDir, () => inboxEvents.changed()),
         resolveTarget: (workspaceId, worktreeId) => {
@@ -421,7 +424,8 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
         },
         protectedRoots: [stateDir, getC2cHome()],
       });
-      await lifecycle.initialize();
+      await lifecycle.initialize(progress);
+      progress?.();
       writeRequests = lifecycle;
       app.use("/admin/write-requests", createWriteRequestAdminRouter(lifecycle, adminGuard));
       try {
@@ -432,7 +436,8 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
             return { workspace: target.workspace, workspaceId: target.registration.id, ...(target.worktreeId ? { worktreeId: target.worktreeId } : {}) };
           },
         });
-        await commands.initialize();
+        await commands.initialize(progress);
+        progress?.();
         app.use("/admin/command-requests", createCommandRequestAdminRouter(commands, adminGuard));
         commandRequests = commands;
         app.use('/admin/inbox', createInboxAdminRouter(lifecycle, commands, adminGuard));

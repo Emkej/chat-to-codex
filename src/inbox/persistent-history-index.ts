@@ -74,19 +74,22 @@ export class PersistentHistoryIndex {
     } finally { if (fd !== undefined) fs.closeSync(fd); }
   }
 
-  async sweep(): Promise<void> {
+  async sweep(progress?: () => void): Promise<void> {
     let handle: fs.promises.FileHandle | undefined;
     try {
       try { handle = await fs.promises.open(this.directory, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW); }
       catch (error) { if (['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) return; throw error; }
       const parent = process.platform === 'linux' ? `/proc/self/fd/${handle.fd}` : this.directory;
       const entries = await fs.promises.readdir(parent), source = new Set(await fs.promises.readdir(this.source));
+      let scanned = 0;
       for (const name of entries) {
         if ((/^(wr|cr)_[a-f0-9]{24}\.json$/.test(name) && !source.has(name)) || /^\.(wr|cr)_[a-f0-9]{24}\.[a-f0-9]{16}\.tmp$/.test(name)) {
           try { await fs.promises.unlink(path.join(parent, name)); }
           catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
         }
+        if (++scanned % 256 === 0) {progress?.(); await new Promise<void>(resolve => setImmediate(resolve));}
       }
+      progress?.();
     } finally { await handle?.close(); }
   }
 

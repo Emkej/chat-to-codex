@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureDir, getStateDir } from "../config/paths.js";
+import { StartupProgressDeadline } from "./startup-progress.js";
 import {
   clearRuntimeRecordIfUnchanged,
   readRuntimeRecord,
@@ -292,8 +293,8 @@ function spawnBroker(stateDir: string): {
   try {
     const child = spawn(cmd, [...args, "broker-serve"], {
       detached: true,
-      stdio: ["ignore", out, out],
-      env: { ...process.env, C2C_STATE_DIR: stateDir },
+      stdio: ["ignore", out, out, "ipc"],
+      env: { ...process.env, C2C_STATE_DIR: stateDir, C2C_BROKER_STARTUP_PROGRESS: "1" },
     });
     let spawnError: Error | undefined;
     child.once("error", (error) => {
@@ -316,37 +317,50 @@ async function waitForStartedBroker(
   spawnError: () => Error | undefined,
   opts: BrokerProcessLifecycleOptions
 ): Promise<RuntimeState> {
-  const deadline = Date.now() + (opts.startupTimeoutMs ?? BROKER_STARTUP_TIMEOUT_MS);
-  while (Date.now() < deadline) {
+  const deadline = new StartupProgressDeadline(opts.startupTimeoutMs ?? BROKER_STARTUP_TIMEOUT_MS, opts.startupTimeoutMs === undefined, performance.now());
+  const onProgress = (message: unknown) => deadline.observe(message, performance.now());
+  child.on("message", onProgress);
+  try {
     failIfAborted(opts.signal);
-    const failedToSpawn = spawnError();
-    if (failedToSpawn) {
-      throw new BrokerLifecycleError("start-failed", `Could not start the installation broker: ${errorMessage(failedToSpawn)}`);
-    }
-    const snapshot = runtimeSnapshot(installationId, stateDir);
-    if (snapshot) {
+    while (deadline.remaining(performance.now()) > 0) {
+      failIfAborted(opts.signal);
+      const failedToSpawn = spawnError();
+      if (failedToSpawn) {
+        throw new BrokerLifecycleError("start-failed", `Could not start the installation broker: ${errorMessage(failedToSpawn)}`);
+      }
+      const snapshot = runtimeSnapshot(installationId, stateDir);
+      if (snapshot) {
+        try {
+          const inspection = await inspectRuntime(installationId, snapshot, stateDir, opts.signal);
+          if (inspection.kind === "verified") return inspection.value.runtime;
+        } catch (error) {
+          failIfAborted(opts.signal);
+          if (
+            error instanceof BrokerLifecycleError &&
+            (error.code === "installation-mismatch" || error.code === "pid-mismatch" || error.code === "runtime-state-unavailable")
+          ) {
+            throw error;
+          }
+          // A freshly spawned daemon may have written runtime state before its
+          // authenticated admin listener is ready. Keep waiting without
+          // treating an unreachable probe as process exit or spawning again.
+        }
+      }
+      if (child.exitCode !== null) {
+        throw new BrokerLifecycleError("start-failed", `Broker process exited with code ${child.exitCode}. See ${logFile}`);
+      }
       try {
-        const inspection = await inspectRuntime(installationId, snapshot, stateDir, opts.signal);
-        if (inspection.kind === "verified") return inspection.value.runtime;
+        await abortableDelay(Math.min(PROCESS_POLL_INTERVAL_MS, Math.max(1, deadline.remaining(performance.now()))), opts.signal);
       } catch (error) {
         failIfAborted(opts.signal);
-        if (
-          error instanceof BrokerLifecycleError &&
-          (error.code === "installation-mismatch" || error.code === "pid-mismatch" || error.code === "runtime-state-unavailable")
-        ) {
-          throw error;
-        }
-        // A freshly spawned daemon may have written runtime state before its
-        // authenticated admin listener is ready. Keep waiting without
-        // treating an unreachable probe as process exit or spawning again.
+        throw error;
       }
     }
-    if (child.exitCode !== null) {
-      throw new BrokerLifecycleError("start-failed", `Broker process exited with code ${child.exitCode}. See ${logFile}`);
-    }
-    await abortableDelay(Math.min(PROCESS_POLL_INTERVAL_MS, Math.max(1, deadline - Date.now())), opts.signal);
+    throw new BrokerLifecycleError("startup-timeout", `Broker did not become healthy within the startup timeout. See ${logFile}`);
+  } finally {
+    child.off("message", onProgress);
+    try { if (child.connected) child.disconnect(); } catch { /* The child may have closed its IPC channel already. */ }
   }
-  throw new BrokerLifecycleError("startup-timeout", `Broker did not become healthy within the startup timeout. See ${logFile}`);
 }
 
 async function startOrReuseBroker(
@@ -372,7 +386,6 @@ async function startOrReuseBroker(
     if (current.kind === "present") continue;
 
     const { child, logFile, spawnError } = spawnBroker(stateDir);
-    failIfAborted(opts.signal); // a spawned daemon is committed state; cancellation leaves it for status reconciliation
     return waitForStartedBroker(installationId, stateDir, child, logFile, spawnError, opts);
   }
   throw new BrokerLifecycleError(

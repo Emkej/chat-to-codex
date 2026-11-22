@@ -138,7 +138,7 @@ export class CommandRequestStore {
   create(record: CommandRecord): void { this.persist(record, true); }
   update(record: CommandRecord): void { this.persist(record, false); }
   rememberHistory(record: CommandRecord): void { this.historyIndex.save(record); }
-  async sweepHistoryIndex(): Promise<void> { await this.historyIndex.sweep(); }
+  async sweepHistoryIndex(progress?: () => void): Promise<void> { await this.historyIndex.sweep(progress); }
   remove(id: string): void { const file = this.file(id); if (!this.historyIndex.remove(id)) return; fs.unlinkSync(file); this.changed(id); }
   private changed(id: string, record?: CommandRecord): void {
     this.revision++;

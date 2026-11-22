@@ -39,17 +39,18 @@ export class CommandRequestService {
     this.requireReady();
     if (this.closing) throw new CommandRequestError("COMMAND_BUSY", "Command service is closing.");
   }
-  async initialize(): Promise<void> {
+  async initialize(progress?: () => void): Promise<void> {
     await this.mutex.run(async () => {
-      await this.options.store.sweepHistoryIndex();
+      await this.options.store.sweepHistoryIndex(progress);
       const running: string[] = [];
       const seed: RecordType[] = [];
       await this.options.store.visitObserved(new AbortController().signal, () => {}, record => {
         seed.push(compact(record));
         if (record.status === "running") running.push(record.id);
         this.options.store.rememberHistory(record);
+        progress?.();
       });
-      try { this.catalog = new HistoryCatalog(seed); } catch { this.catalog = undefined; }
+      try { this.catalog = await HistoryCatalog.build(seed, progress); } catch { this.catalog = undefined; }
       this.options.store.onHistoryChange = (id, record) => {
         try { if (record) this.catalog?.put(record); else this.catalog?.remove(id); }
         catch { this.catalog = undefined; }
@@ -65,8 +66,9 @@ export class CommandRequestService {
           }
         } catch { termination = "unavailable"; }
         this.options.store.update({ ...record, status: "interrupted", resolvedAt: this.timestamp(), resolutionCode: "BROKER_RESTART", result: { ...emptyResult(true), termination } });
+        progress?.();
       }
-      await this.prune();
+      await this.prune(progress);
       this.initialized = true;
     });
   }
@@ -74,11 +76,12 @@ export class CommandRequestService {
     return record.status === "pending" && Date.parse(record.expiresAt) <= now
       ? { ...record, status: "expired", resolvedAt: record.expiresAt, resolutionCode: "COMMAND_REQUEST_EXPIRED" } : record;
   }
-  private async prune(): Promise<void> {
+  private async prune(progress?: () => void): Promise<void> {
     const now = this.now();
     const changes: Array<{ id: string; expired?: boolean }> = [];
     const signal = new AbortController().signal;
     const visit = (stored: CommandRecord) => {
+      progress?.();
       if (stored.id === this.active?.record.id) return;
       const record = this.project(stored, now);
       if (terminal(record) && Date.parse(record.resolvedAt!) + HISTORY_RETENTION_MS <= now) changes.push({ id: record.id });
@@ -88,6 +91,7 @@ export class CommandRequestService {
       let scanned = 0;
       for (const id of this.catalog.maintenance(now)) {
         if (id !== this.active?.record.id) changes.push({id});
+        progress?.();
         if (++scanned % 256 === 0) await new Promise<void>(resolve => setImmediate(resolve));
       }
     } else {
@@ -100,6 +104,7 @@ export class CommandRequestService {
       const current = this.project(stored, now);
       if (terminal(current) && Date.parse(current.resolvedAt!) + HISTORY_RETENTION_MS <= now) this.options.store.remove(change.id);
       else if (stored.status !== current.status) this.options.store.update(current);
+      progress?.();
       if (index + 1 < changes.length) await new Promise<void>((resolve) => setImmediate(resolve));
     }
   }
