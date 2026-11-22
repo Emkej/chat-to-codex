@@ -189,6 +189,9 @@ sensitive data may remain on disk indefinitely while the broker is idle or stopp
 The derived owner-only history index also contains workspace identifiers and
 command executable/reason, but no patch, remaining arguments or output. Its
 entries are removed with their source and orphaned entries are swept on startup.
+The in-memory history list assumes the leased broker is the sole writer; edits
+outside it become visible after catalog rebuild. Detail and approval re-read the
+authoritative source and never use the catalog to authorize an action.
 When index cleanup is inaccessible, physical deletion is deferred until retry;
 expired patches remain ineligible for approval, and aged pending patch bodies
 are discarded even if their receipt must remain.

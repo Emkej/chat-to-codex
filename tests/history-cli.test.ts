@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startBroker, type Broker } from '../src/broker/server.js';
 import { readHistory } from '../src/cli/history.js';
 import { WriteRequestStore, terminalRecord } from '../src/write-requests/store.js';
-import { CommandRequestStore } from '../src/command-requests/store.js';
 import { isolateStateDir } from './helpers.js';
 
 let broker: Broker | undefined;
@@ -14,7 +13,7 @@ describe('history CLI', () => {
   it('uses a verified running broker and preserves explicit diff and pagination boundaries', async () => {
     const state = isolateStateDir();
     broker = await startBroker({ stateDir: state, port: 0, authStoreFile: path.join(state, 'auth.json') });
-    const store = new WriteRequestStore(state), now = new Date().toISOString();
+    const store = (broker.writeRequests as any).store as WriteRequestStore, now = new Date().toISOString();
     for (let i = 0; i < 12; i++) store.create(terminalRecord({ id: `wr_${i.toString(16).padStart(24, '0')}`, kind: 'patch', status: 'pending', workspaceId: 'ws', approvalMode: 'manual-local', files: [], preconditions: [], patch: 'private diff', createdAt: now, expiresAt: now }, 'rejected', now));
     const installation = broker.installation.installationId;
     const first = JSON.parse(await readHistory({ expectedInstallation: installation }));
@@ -27,7 +26,7 @@ describe('history CLI', () => {
     const run = promisify(execFile);
     const result = await run(process.execPath, ['--import', 'tsx', path.resolve('src/cli/index.ts'), 'inbox', '--history', '--id', target, '--diff', '--expected-installation', installation, '--json'], { env: { ...process.env, C2C_STATE_DIR: state } });
     expect(JSON.parse(result.stdout).request.diff).toBe('private diff');
-    const commandStore = new CommandRequestStore(state), commandId = `cr_${'a'.repeat(24)}`;
+    const commandStore = (broker.commandRequests as any).options.store, commandId = `cr_${'a'.repeat(24)}`;
     commandStore.create({ id: commandId, kind: 'command', status: 'completed', workspaceId: 'ws', argv: ['echo', 'literal arg'], cwd: '.', reason: 'check', createdAt: now, expiresAt: now, startedAt: now, resolvedAt: now,
       result: { exitCode: 1, signal: null, stdout: 'retained stdout', stderr: 'retained stderr', stdoutTruncated: true, stderrTruncated: false, outputIncomplete: false } });
     const detail = JSON.parse(await readHistory({ id: commandId, output: true, expectedInstallation: installation }));

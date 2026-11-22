@@ -11,6 +11,8 @@ import { runCommand, type RunnerOptions } from "../src/command-requests/runner.j
 import { OUTPUT_BYTES, WINDOW_MS } from "../src/command-requests/types.js";
 import { utf8Tail } from "../src/command-requests/output.js";
 import { WriteReadBudget } from "../src/write-requests/read-budget.js";
+import { historyPage } from "../src/inbox/history.js";
+import type { WriteRequestService } from "../src/write-requests/service.js";
 import { makeTmpDir } from "./helpers.js";
 
 async function fixture(extra: { now?: () => number; runnerOptions?: RunnerOptions } = {}) {
@@ -156,6 +158,11 @@ describe("command domain and exact runner", () => {
     try { await f.service.visitHistory(budget, record => { if (record.id === r.id) observed.push(record.status); }); }
     finally { budget.close(); }
     expect(observed).toEqual(["running"]);
+    expect(f.service.historyCatalog()).toBeUndefined();
+    const emptyWrites = {historyRevision:() => 0, visitHistory:async () => {}} as unknown as WriteRequestService;
+    const historyBudget = new WriteReadBudget();
+    try { expect((await historyPage(emptyWrites, f.service, {limit:10}, historyBudget, Date.now())).requests.find(row => row.request_id === r.id)?.status).toBe('running'); }
+    finally {historyBudget.close();}
     await expect(f.service.approve(second.id)).rejects.toMatchObject({ code: "COMMAND_BUSY" });
     await f.service.close();
   });

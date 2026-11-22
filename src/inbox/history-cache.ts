@@ -11,7 +11,7 @@ export async function historyVersion(reader: {historyRevision(): number; history
 }
 
 // Keep only fields required by the history list. Bodies remain in their authoritative store.
-function compact(record: RecordType): RecordType {
+export function compact(record: RecordType): RecordType {
   const base = {id: record.id, kind: record.kind, status: record.status, workspaceId: record.workspaceId,
     worktreeId: record.worktreeId, createdAt: record.createdAt, expiresAt: record.expiresAt, resolvedAt: record.resolvedAt};
   return (record.kind === 'patch'

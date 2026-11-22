@@ -3,6 +3,9 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { addInboxItem, commandInboxItem, emptyInboxPage, type InboxPage } from "../inbox/contract.js";
 import { HISTORY_RETENTION_MS } from "../inbox/retention.js";
+import { HistoryCatalog } from "../inbox/history-catalog.js";
+import { compact } from "../inbox/history-cache.js";
+import type { RecordType } from "../inbox/history.js";
 import { WriteReadBudget } from "../write-requests/read-budget.js";
 import type { Workspace } from "../workspace/manager.js";
 import { signalLinuxProcessIdentity } from "../broker/process-identity.js";
@@ -25,6 +28,7 @@ export class CommandRequestService {
   private blocked = false;
   private closing = false;
   private initialized = false;
+  private catalog?: HistoryCatalog;
   constructor(private readonly options: CommandServiceOptions) {}
   private now(): number { return (this.options.now ?? Date.now)(); }
   private timestamp(): string { return new Date(this.now()).toISOString(); }
@@ -39,10 +43,17 @@ export class CommandRequestService {
     await this.mutex.run(async () => {
       await this.options.store.sweepHistoryIndex();
       const running: string[] = [];
+      const seed: RecordType[] = [];
       await this.options.store.visitObserved(new AbortController().signal, () => {}, record => {
+        seed.push(compact(record));
         if (record.status === "running") running.push(record.id);
         this.options.store.rememberHistory(record);
       });
+      try { this.catalog = new HistoryCatalog(seed); } catch { this.catalog = undefined; }
+      this.options.store.onHistoryChange = (id, record) => {
+        try { if (record) this.catalog?.put(record); else this.catalog?.remove(id); }
+        catch { this.catalog = undefined; }
+      };
       for (const id of running) {
         const record = this.options.store.get(id);
         if (!record) throw new CommandRequestError('INTERNAL_ERROR', 'Command record disappeared during recovery.');
@@ -155,6 +166,7 @@ export class CommandRequestService {
     }
   }
   historyRevision(): number { return this.options.store.revision; }
+  historyCatalog(): HistoryCatalog | undefined { return this.blocked ? undefined : this.catalog; }
   historyVersion(check?: () => void): Promise<string> { return this.options.store.historyVersion(check); }
   async getHistoryRecord(id: string, budget: WriteReadBudget): Promise<CommandRecord | null> {
     this.requireReady();

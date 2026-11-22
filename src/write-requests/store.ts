@@ -54,6 +54,7 @@ function decodeRecord(text: string, id: string): WriteRequestRecord {
 export class WriteRequestStore {
   readonly directory: string;
   private readonly historyIndex: PersistentHistoryIndex;
+  onHistoryChange?: (id: string, record?: WriteRequestRecord) => void;
   revision = 0;
 
   historyVersion(check?: () => void): Promise<string> {
@@ -80,7 +81,7 @@ export class WriteRequestStore {
     const file = this.filePath(record.id);
     if (fs.existsSync(file)) throw storageError(new Error("Write request id already exists."));
     const stamp = this.writeAtomic(file, record, true);
-    this.changed();
+    this.changed(record.id, record);
     this.historyIndex.save(record, stamp ?? '');
   }
 
@@ -198,7 +199,7 @@ export class WriteRequestStore {
     const file = this.filePath(record.id);
     if (!fs.existsSync(file)) throw new WriteRequestError("WRITE_REQUEST_NOT_FOUND", "Write request was not found.");
     const stamp = this.writeAtomic(file, record, false);
-    this.changed();
+    this.changed(record.id, record);
     this.historyIndex.save(record, stamp ?? '');
   }
 
@@ -207,7 +208,7 @@ export class WriteRequestStore {
     try {
       if (!this.historyIndex.remove(id)) return false;
       fs.unlinkSync(file);
-      this.changed();
+      this.changed(id);
       return true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
@@ -215,7 +216,11 @@ export class WriteRequestStore {
     }
   }
 
-  private changed(): void { this.revision++; try { this.onChange?.(); } catch { /* Notification cannot change persistence outcome. */ } }
+  private changed(id: string, record?: WriteRequestRecord): void {
+    this.revision++;
+    try { this.onChange?.(); } catch { /* Notification cannot change persistence outcome. */ }
+    try { this.onHistoryChange?.(id, record); } catch { this.onHistoryChange = undefined; }
+  }
 
   private writeAtomic(file: string, record: WriteRequestRecord, createOnly: boolean): string | undefined {
     const temp = path.join(this.directory, "." + record.id + "." + process.pid + "." + randomBytes(8).toString("hex") + ".tmp");

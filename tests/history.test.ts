@@ -5,6 +5,7 @@ import type { WriteRequestRecord } from '../src/write-requests/types.js';
 import type { CommandRecord } from '../src/command-requests/types.js';
 import type { WriteRequestService } from '../src/write-requests/service.js';
 import type { CommandRequestService } from '../src/command-requests/service.js';
+import { HistoryCatalog } from '../src/inbox/history-catalog.js';
 
 const now = Date.parse('2026-11-22T12:00:00Z');
 const date = (n: number) => new Date(n).toISOString();
@@ -26,6 +27,21 @@ function services(patches: WriteRequestRecord[], commands: CommandRecord[]) {
   return { writes, cmds };
 }
 describe('local history observation', () => {
+  it('merges ordered catalogs across both stores without visiting their source files', async () => {
+    const patches = Array.from({length:12}, (_, n) => patch(n)), commands = [command(40, 1)];
+    const {writes, cmds} = services(patches, commands);
+    writes.historyCatalog = () => new HistoryCatalog(patches);
+    cmds.historyCatalog = () => new HistoryCatalog(commands);
+    const patchScan = vi.spyOn(writes, 'visitHistory'), commandScan = vi.spyOn(cmds, 'visitHistory');
+    const budget = new WriteReadBudget();
+    try {
+      const page = await historyPage(writes, cmds, {limit:10}, budget, now);
+      const next = await historyPage(writes, cmds, {limit:10, cursor:page.next_cursor!}, budget, now);
+      expect([...page.requests, ...next.requests]).toHaveLength(13);
+      expect((await historyPage(writes, cmds, {failures:true,limit:10}, budget, now)).requests.map(r => r.request_id)).toEqual([id('cr', 40)]);
+      expect(patchScan).not.toHaveBeenCalled(); expect(commandScan).not.toHaveBeenCalled();
+    } finally { budget.close(); }
+  });
   it('reuses body-free snapshots across pages and invalidates only the changed store', async () => {
     const patches = Array.from({length: 12}, (_, n) => patch(n)), commands = [command(40, 0)];
     const {writes, cmds} = services(patches, commands);

@@ -39,7 +39,9 @@ function stateSnapshot(root: string): Record<string, string> {
 async function fixture() {
   const state = isolateStateDir();
   broker = await startBroker({ stateDir: state, port: 0, authStoreFile: path.join(state, 'auth.json') });
-  return { state, writes: new WriteRequestStore(state), commands: new CommandRequestStore(state) };
+  // Seed through the broker-owned store, the single writer for this installation.
+  return { state, writes: (broker.writeRequests as any).store as WriteRequestStore,
+    commands: (broker.commandRequests as any).options.store as CommandRequestStore };
 }
 function command(i: number, expiresAt = date(3600000)) {
   return { id: id('cr', i), kind: 'command' as const, status: 'pending' as const, workspaceId: i % 2 ? 'ws-b' : 'ws-a',

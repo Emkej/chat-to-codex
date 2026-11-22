@@ -43,6 +43,7 @@ function storageError(): CommandRequestError {
 export class CommandRequestStore {
   readonly directory: string;
   private readonly historyIndex: PersistentHistoryIndex;
+  onHistoryChange?: (id: string, record?: CommandRecord) => void;
   revision = 0;
   historyVersion(check?: () => void): Promise<string> {
     return storeVersion(this.directory, this.revision, check);
@@ -138,8 +139,12 @@ export class CommandRequestStore {
   update(record: CommandRecord): void { this.persist(record, false); }
   rememberHistory(record: CommandRecord): void { this.historyIndex.save(record); }
   async sweepHistoryIndex(): Promise<void> { await this.historyIndex.sweep(); }
-  remove(id: string): void { const file = this.file(id); if (!this.historyIndex.remove(id)) return; fs.unlinkSync(file); this.changed(); }
-  private changed(): void { this.revision++; try { this.onChange?.(); } catch { /* Notification cannot change persistence outcome. */ } }
+  remove(id: string): void { const file = this.file(id); if (!this.historyIndex.remove(id)) return; fs.unlinkSync(file); this.changed(id); }
+  private changed(id: string, record?: CommandRecord): void {
+    this.revision++;
+    try { this.onChange?.(); } catch { /* Notification cannot change persistence outcome. */ }
+    try { this.onHistoryChange?.(id, record); } catch { this.onHistoryChange = undefined; }
+  }
   private persist(record: CommandRecord, create: boolean): void {
     const file = this.file(record.id);
     const temp = path.join(this.directory, `.${record.id}.${randomBytes(8).toString("hex")}.tmp`);
@@ -164,7 +169,7 @@ export class CommandRequestStore {
     } finally {
       if (fd !== undefined) fs.closeSync(fd);
       try { fs.unlinkSync(temp); } catch { /* already renamed/removed */ }
-      if (published) { this.changed(); this.historyIndex.save(record, stamp ?? ''); }
+      if (published) { this.changed(record.id, record); this.historyIndex.save(record, stamp ?? ''); }
     }
   }
 }

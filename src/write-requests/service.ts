@@ -1,6 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { addInboxItem, emptyInboxPage, patchInboxItem, type InboxPage } from "../inbox/contract.js";
 import { HISTORY_RETENTION_MS } from "../inbox/retention.js";
+import { HistoryCatalog } from "../inbox/history-catalog.js";
+import { compact } from "../inbox/history-cache.js";
+import type { RecordType } from "../inbox/history.js";
 import { LifecycleMutex } from "./lifecycle-mutex.js";
 import { WriteReadBudget } from "./read-budget.js";
 import { observePending, observeRequest, type WriteObservationOptions, type PendingObservation } from "./observation.js";
@@ -111,6 +114,7 @@ function hostReceipt(
 /** The one write lifecycle shared by all broker adapters. */
 export class WriteRequestService {
   private readonly mutex = new LifecycleMutex();
+  private catalog?: HistoryCatalog;
   private blockedByRollback = false;
   private readonly store: WriteRequestStore;
   private readonly resolveTarget: ResolveWriteTarget;
@@ -322,6 +326,7 @@ export class WriteRequestService {
   }
 
   historyRevision(): number { return this.store.revision; }
+  historyCatalog(): HistoryCatalog | undefined { return this.catalog; }
   historyVersion(check?: () => void): Promise<string> { return this.store.historyVersion(check); }
 
   async getHistoryRecord(id: string, budget: WriteReadBudget): Promise<WriteRequestRecord | null> {
@@ -421,9 +426,18 @@ export class WriteRequestService {
     const nowIso = new Date(now).toISOString();
     const cutoff = new Date(now - HISTORY_RETENTION_MS).toISOString();
     const candidates: string[] = [];
+    const seed: RecordType[] = [];
     await this.store.visitMaintenance(record => {
+      if (rebuildIndex) seed.push(compact(record));
       if (terminalExpired(record, nowIso) || terminalReceiptPastRetention(record, cutoff)) candidates.push(record.id);
     }, rebuildIndex);
+    if (rebuildIndex) {
+      try { this.catalog = new HistoryCatalog(seed); } catch { this.catalog = undefined; }
+      this.store.onHistoryChange = (id, record) => {
+        try { if (record) this.catalog?.put(record); else this.catalog?.remove(id); }
+        catch { this.catalog = undefined; }
+      };
+    }
     for (const [index, id] of candidates.entries()) {
       const record = this.store.get(id);
       if (!record) throw new WriteRequestError('WRITE_RECEIPT_PERSIST_FAILED', 'Write-request record disappeared during cleanup.');

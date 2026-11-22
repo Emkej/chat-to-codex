@@ -12,6 +12,27 @@ import { historyDetail, historyPage, HISTORY_RETENTION_MS } from '../src/inbox/h
 import { makeTmpDir, write } from './helpers.js';
 
 describe('real store history', () => {
+  it('reflects out-of-band changes after rebuilding the broker catalog', async () => {
+    const root = makeTmpDir('history-single-writer-workspace'), state = makeTmpDir('history-single-writer-state'), workspace = new Workspace(root);
+    const writes = new WriteRequestService({store:new WriteRequestStore(state),protectedRoots:[],resolveTarget:workspaceId => ({workspace,workspaceId})});
+    const commands = new CommandRequestService({store:new CommandRequestStore(state),resolveTarget:workspaceId => ({workspace,workspaceId})});
+    await writes.initialize(); await commands.initialize();
+    const stamp = new Date().toISOString(), id = `wr_${'a'.repeat(24)}`, external = new WriteRequestStore(state), budget = new WriteReadBudget();
+    try {
+      external.create({id,kind:'patch',status:'rejected',workspaceId:'ws',approvalMode:'manual-local',files:[],preconditions:[],createdAt:stamp,resolvedAt:stamp});
+      expect((await historyPage(writes,commands,{limit:10},budget,Date.now())).requests).toEqual([]);
+      const rebuilt = new WriteRequestService({store:new WriteRequestStore(state),protectedRoots:[],resolveTarget:workspaceId => ({workspace,workspaceId})});
+      await rebuilt.initialize();
+      expect((await historyPage(rebuilt,commands,{limit:10},budget,Date.now())).requests.map(row => row.request_id)).toEqual([id]);
+    } finally {budget.close(); await commands.close();}
+  });
+  it('keeps startup available when legacy metadata cannot be catalogued', async () => {
+    const state = makeTmpDir('history-legacy-target'), store = new WriteRequestStore(state), stamp = new Date().toISOString();
+    store.create({id:`wr_${'9'.repeat(24)}`,kind:'patch',status:'rejected',workspaceId:'',approvalMode:'manual-local',files:[],preconditions:[],createdAt:stamp,resolvedAt:stamp});
+    const writes = new WriteRequestService({store,protectedRoots:[],resolveTarget:() => {throw new Error('unused');}});
+    await expect(writes.initialize()).resolves.toBeUndefined();
+    expect(writes.historyCatalog()).toBeUndefined();
+  });
   it('does not return another workspace receipt when indexed target disagrees with the source', async () => {
     const root = makeTmpDir('history-index-target-workspace'), state = makeTmpDir('history-index-target'), workspace = new Workspace(root);
     const store = new WriteRequestStore(state), id = `wr_${'8'.repeat(24)}`, stamp = new Date().toISOString();

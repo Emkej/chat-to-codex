@@ -9,7 +9,7 @@ import { HISTORY_RETENTION_MS } from './retention.js';
 import { historySnapshot, historyVersion } from './history-cache.js';
 
 export { HISTORY_RETENTION_MS } from './retention.js';
-type RecordType = WriteRequestRecord | CommandRecord;
+export type RecordType = WriteRequestRecord | CommandRecord;
 type HistoryStatus = Exclude<RecordType['status'], 'pending'>;
 export interface HistoryItem {
   kind: 'patch' | 'command'; request_id: string; status: HistoryStatus; workspace_id: string;
@@ -18,7 +18,7 @@ export interface HistoryItem {
 }
 export interface HistoryOptions { kind?: 'patch' | 'command'; workspace?: string; failures?: boolean; limit: number; cursor?: string }
 
-function project(record: RecordType, now: number): RecordType | null {
+export function project(record: RecordType, now: number): RecordType | null {
   if (record.status === 'pending') {
     if (!record.expiresAt || Date.parse(record.expiresAt) > now) return null;
     if (Date.parse(record.expiresAt) + HISTORY_RETENTION_MS <= now) return null;
@@ -28,7 +28,7 @@ function project(record: RecordType, now: number): RecordType | null {
   if (record.status !== 'running' && (!record.resolvedAt || Date.parse(record.resolvedAt) + HISTORY_RETENTION_MS <= now)) return null;
   return record;
 }
-function item(record: RecordType): HistoryItem {
+export function item(record: RecordType): HistoryItem {
   if (!record.workspaceId || record.workspaceId.length > 4096 || (record.worktreeId !== undefined && (!record.worktreeId || record.worktreeId.length > 4096))) throw new Error('Invalid history target');
   // The durable running claim can precede the spawn event and therefore have no startedAt yet.
   const activity = record.status === 'running' ? (record.startedAt ?? record.createdAt) : record.resolvedAt;
@@ -39,7 +39,7 @@ function item(record: RecordType): HistoryItem {
     ...(record.kind === 'command' && record.result ? { exit_code: record.result.exitCode } : {}),
     summary: record.kind === 'patch' ? { file_count: record.files.length } : { executable: record.argv[0].slice(0, 256), reason: record.reason } };
 }
-function compare(a: Pick<HistoryItem, 'activity_at' | 'request_id'>, b: Pick<HistoryItem, 'activity_at' | 'request_id'>): number {
+export function compare(a: Pick<HistoryItem, 'activity_at' | 'request_id'>, b: Pick<HistoryItem, 'activity_at' | 'request_id'>): number {
   return Date.parse(b.activity_at) - Date.parse(a.activity_at) || (a.request_id < b.request_id ? -1 : a.request_id > b.request_id ? 1 : 0);
 }
 function parseCursor(value: string): Pick<HistoryItem, 'activity_at' | 'request_id'> {
@@ -50,7 +50,7 @@ function parseCursor(value: string): Pick<HistoryItem, 'activity_at' | 'request_
   if (Object.keys(c).sort().join() !== 'activity_at,request_id' || typeof c.activity_at !== 'string' || !Number.isFinite(Date.parse(c.activity_at)) || typeof c.request_id !== 'string' || !/^(wr|cr)_[a-f0-9]{24}$/.test(c.request_id)) throw new Error('Invalid cursor');
   return { activity_at: c.activity_at, request_id: c.request_id };
 }
-function failure(r: RecordType): boolean {
+export function failure(r: RecordType): boolean {
   return r.kind === 'patch' ? r.status === 'failed' || r.status === 'stale' :
     r.status === 'failed' || r.status === 'interrupted' || (r.status === 'completed' && r.result?.exitCode != null && r.result.exitCode !== 0);
 }
@@ -58,6 +58,18 @@ export async function historyPage(writes: WriteRequestService, commands: Command
   const started = performance.now();
   if (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 100 || (options.workspace !== undefined && (!options.workspace || options.workspace.length > 4096))) throw new Error('Invalid history filter');
   const cursor = options.cursor ? parseCursor(options.cursor) : undefined;
+  const writeCatalog = writes.historyCatalog?.(), commandCatalog = commands.historyCatalog?.();
+  if (writeCatalog && commandCatalog) {
+    const pages = [];
+    if (!options.kind || options.kind === 'patch') pages.push(writeCatalog.page(options.workspace, !!options.failures, cursor, options.limit + 1, now));
+    if (!options.kind || options.kind === 'command') pages.push(commandCatalog.page(options.workspace, !!options.failures, cursor, options.limit + 1, now));
+    const rows = pages.flatMap(page => page.rows).sort(compare), entries = rows.slice(0, options.limit).map(row => ({...row, summary:{...row.summary}}));
+    budget.check();
+    if (now + (performance.now() - started) >= Math.min(...pages.map(page => page.nextBoundary))) throw new Error('History eligibility changed during observation');
+    const hasMore = rows.length > options.limit, last = entries.at(-1);
+    return {schema_version:1, requests:entries, has_more:hasMore,
+      next_cursor:hasMore && last ? Buffer.from(JSON.stringify({activity_at:last.activity_at, request_id:last.request_id})).toString('base64url') : null};
+  }
   const revisions = await Promise.all([historyVersion(writes, budget), historyVersion(commands, budget)]);
   const entries: HistoryItem[] = [];
   let matched = 0;
