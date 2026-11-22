@@ -1,6 +1,6 @@
 # CHANGE-017: Mobile Web Manager Redesign, Branding and Installable PWA
 
-- **Status:** Visual repair complete locally — updated deployment and Android review pending
+- **Status:** Implemented and deployed
 - **Date:** 2026-11-22
 - **Repository:** `chat-to-codex` (private Web Manager)
 - **Related:** CHANGE-015 (production mobile manager), CHANGE-016 (desktop-only history), SPEC-002 (patch actions), SPEC-004 (command restrictions)
@@ -56,9 +56,9 @@ The HTML is a **visual/interaction fixture**, not an implementation or an author
 
 **Owner outcome:** A secure, compact mobile Inbox with reviewed approval, confirmed quick rejection, and installable branding.
 
-**Execution:** `/home/emkej/projects/chat-to-codex`, `main`, starting HEAD `78b1370cb95fe6e994ac807ef1c93fdf7afe6df2`; continuation runs 0, compactions 0, failed validations 3 (two UI iterations repaired; tracker flags unclaimed workflow metadata), owner decisions 0. Dirty-path tracker: `/home/emkej/.codex/workflows/scripts/track_dirty_paths.py`; manifest: `docs/verification/artifacts/change-017/task-ownership.json`. Baseline: Node 24.22.1, pnpm 11.24.0; focused UI, app and action tests passed (38 tests). Android installation remains a required real-device gate.
+**Execution:** Implemented on `main` using Node 24.22.1 and pnpm 11.24.0. Android installation and standalone launch were confirmed by the owner; detailed evidence is linked below.
 
-**Ledger:** S1 Completed; S2 Completed; S3 Completed; S1R Completed; S4 Blocked. The owner confirmed Android installation, standalone display and the intended icon on 2026-11-22, but reported the original design did not match the visual guide. S1R repairs the Inbox and detail presentation while retaining the security and History boundaries. The updated UI was visually inspected at 320, 390 and 1024 px; browser filter and Back checks passed. `pnpm build` and `pnpm test` passed (777 tests, one explicitly skipped WSL integration test); one earlier full run failed a listener port collision, and the focused retry passed. See [local validation](../verification/artifacts/change-017/local-validation.md) and the [Inbox](../verification/artifacts/change-017/visual-inbox.png) and [detail](../verification/artifacts/change-017/visual-detail.png) captures. Revision `da6ba50` remains deployed; updated deployment requires separate authorization and visual review on the owner's device. See [production rollout evidence](../verification/artifacts/change-017/production-rollout.md).
+**Ledger:** S1 Completed; S2 Completed; S3 Completed; S1R Completed; S4 Completed. The owner confirmed Android installation, standalone display and the intended icon on 2026-11-22, then requested a visual correction. S1R repaired the Inbox and detail presentation while retaining the security and History boundaries. The updated UI was visually inspected at 320, 390 and 1024 px; browser filter and Back checks passed. `pnpm build` and `pnpm test` passed (777 tests, one explicitly skipped WSL integration test); one earlier full run failed a listener port collision, and the focused retry passed. The owner reported the deployed visual repair was better and authorized integration. Android hardware Back and focus preservation were not independently confirmed; Back was exercised in isolated Chrome. See [local validation](../verification/artifacts/change-017/local-validation.md), [Inbox](../verification/artifacts/change-017/visual-inbox.png), [detail](../verification/artifacts/change-017/visual-detail.png), and [production rollout](../verification/artifacts/change-017/production-rollout.md).
 
 1. **S1 — Mobile UI:** Rework only the existing static HTML/CSS/JS to the Compact/Familiar Inbox and fullscreen detail. Keep pairing, logout, command detail and uncertain-outcome flows intact.
 2. **S2 — Quick Reject:** Add list confirmation, backend-safe existing dispatch, and regression tests for pending/stale/expired/unauthorized/duplicate/unknown-outcome states. Full diff remains mandatory for Approve.
@@ -82,4 +82,4 @@ The HTML is a **visual/interaction fixture**, not an implementation or an author
 
 The canonical implementation requirements are in this CHANGE. The accompanying `docs/html/c2c-web-manager-mobile.html` is the approved **visual guide**, not a template to copy backend behavior from. Implementation belongs to the Web Manager in `chat-to-codex`; read the SVG from the separate GUI repo but do not alter that repo.
 
-This contract-alignment patch changes documentation only; it does not implement or deploy the feature. Subsequent implementation is authorized within the scope and acceptance criteria of CHANGE-017. Preserve unrelated work; do not modify the separate Windows GUI repository.
+The feature is implemented and deployed. The retained visual guide is an interaction reference; the separately authorized desktop History remains outside the mobile manager.

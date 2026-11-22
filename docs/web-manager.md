@@ -66,6 +66,6 @@ restarting the broker; the browser does not start or recover it.
 The manager provides a same-origin web app manifest and icons for installation
 from a supported browser on the private HTTPS origin. Installation and standalone
 launch depend on the browser and device; the manager also works as a normal web
-page. No service worker or offline request storage is provided. CHANGE-017 still
-requires verification of installation and standalone launch on Android Chrome
-before claiming that acceptance gate passed.
+page. No service worker or offline request storage is provided. The owner
+confirmed installation, standalone launch and the intended icon in Android
+Chrome; see the [rollout record](verification/artifacts/change-017/production-rollout.md).

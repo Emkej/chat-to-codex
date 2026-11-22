@@ -5,3 +5,9 @@
 - Before the restart, the private HTTPS route returned 502 and the local web listener was not listening, while the broker itself reported running. After the restart the listener was bound to `127.0.0.1:34579` and the private HTTPS root returned 200 with certificate verification.
 - After deployment the private manifest returned 200 with `application/manifest+json`; the 192 and 512 PNG icons returned 200 with `image/png`. Unauthenticated inbox returned 401, forged Origin returned 403, and private `/mcp` and `/admin` returned 404. Public `/mcp` returned 401 and public `/manifest.webmanifest` returned 404.
 - The owner confirmed on 2026-11-22 that Android installation succeeded, the installed app opens without Chrome's address bar and the home-screen icon is correct. The owner also reported that the design does not yet match the visual guide; presentation repair remains in progress. No production patch action was submitted during rollout.
+
+## Visual repair deployment
+
+- On 2026-11-22 the owner authorized deploying `830659db1ea7e6f1012e94d3cab9feb201434a88`, including the independent Inbox batch commit `3e29482`, and one broker restart. The installed revision now reports `830659d`; the broker is active, reports running, and the web listener binds `127.0.0.1:34579`.
+- The private HTTPS root and manifest returned 200 with successful TLS verification. The served HTML and CSS include the repaired filter and detail layout. Unauthenticated Inbox returned 401 and forged Origin returned 403; private `/mcp` and `/admin` and public `/manifest.webmanifest` returned 404, while public `/mcp` returned 401.
+- The immediately previous deployed app (`da6ba50`) is retained at `/home/emkej/.local/share/chat-to-codex/.change-017-rollout-830659d/live-original` for recovery. The earlier pre-CHANGE-017 backup remains retained separately. The owner reviewed the repaired Android appearance, reported it was better, and authorized integration.
