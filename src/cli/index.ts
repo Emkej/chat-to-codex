@@ -46,6 +46,7 @@ import { registerManagerCommand } from "./manager-command.js";
 import { registerWebManagerCommands, webManagerOptions } from "./web-manager.js";
 import { registerWorkspaceRemoveCommand } from "./workspace-remove.js";
 import { registerInboxCommand } from "./inbox.js";
+import { registerInboxBatchCommand } from "./inbox-batch.js";
 import { registerWatchCommand } from "./watch.js";
 import { registerDesktopTestRequest } from "./desktop-test-request.js";
 
@@ -189,6 +190,7 @@ registerManagerCommand(program);
 registerWebManagerCommands(program);
 registerWorkspaceRemoveCommand(program);
 registerInboxCommand(program);
+registerInboxBatchCommand(program);
 registerWatchCommand(program);
 registerDesktopTestRequest(program);
 

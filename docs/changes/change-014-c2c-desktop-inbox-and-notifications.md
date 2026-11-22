@@ -7,6 +7,8 @@
 
 **CHANGE-016 amendment:** The former exclusion of desktop terminal-history browsing is superseded by the local, read-only 30-day History beneath Inbox. Notification tracking and its ordinary 60-minute receipt window remain unchanged.
 
+**Reconciliation amendment:** [The bounded batch ADR](../adr/desktop-batched-reconciliation.md) replaces per-ID CLI process dispatch for desktop tracking with one identity-verified streaming CLI batch. Same-ID broker observations remain read-only and share the existing two-read desktop limit; the batch uses one slot and one worker. Earlier per-ID process measurements remain historical evidence.
+
 ## 1. Purpose and decision
 
 Provide a small Windows desktop inbox for pending C2C patch and command requests across registered workspaces. Show actionable request details and native notifications so the user need not repeatedly check the terminal. Keep all request state, security decisions, validation, and execution in the existing C2C broker.
