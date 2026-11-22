@@ -1,6 +1,6 @@
 # CHANGE-017: Mobile Web Manager Redesign, Branding and Installable PWA
 
-- **Status:** Implementation authorized — not started
+- **Status:** Implementation in progress — Android acceptance pending
 - **Date:** 2026-11-22
 - **Repository:** `chat-to-codex` (private Web Manager)
 - **Related:** CHANGE-015 (production mobile manager), CHANGE-016 (desktop-only history), SPEC-002 (patch actions), SPEC-004 (command restrictions)
@@ -56,9 +56,9 @@ The HTML is a **visual/interaction fixture**, not an implementation or an author
 
 **Owner outcome:** A secure, compact mobile Inbox with reviewed approval, confirmed quick rejection, and installable branding.
 
-**Execution:** `/home/emkej/projects/chat-to-codex`, `main`, starting HEAD `78b1370cb95fe6e994ac807ef1c93fdf7afe6df2`; continuation runs 0, compactions 0, failed validations 2 (both repaired during S1), owner decisions 0. Dirty-path tracker: `/home/emkej/.codex/workflows/scripts/track_dirty_paths.py`; manifest: `docs/verification/artifacts/change-017/task-ownership.json`. Baseline: Node 24.22.1, pnpm 11.24.0; focused UI, app and action tests passed (38 tests). Android installation remains a required real-device gate.
+**Execution:** `/home/emkej/projects/chat-to-codex`, `main`, starting HEAD `78b1370cb95fe6e994ac807ef1c93fdf7afe6df2`; continuation runs 0, compactions 0, failed validations 3 (two UI iterations repaired; tracker flags unclaimed workflow metadata), owner decisions 0. Dirty-path tracker: `/home/emkej/.codex/workflows/scripts/track_dirty_paths.py`; manifest: `docs/verification/artifacts/change-017/task-ownership.json`. Baseline: Node 24.22.1, pnpm 11.24.0; focused UI, app and action tests passed (38 tests). Android installation remains a required real-device gate.
 
-**Ledger:** S1 Completed; S2 Completed; S3 Completed; S4 In progress. S1: `pnpm typecheck` and the UI, app, actions, observation, listener and sessions Vitest files passed; headless Chrome fixture visually inspected at 500 px for Inbox and detail. Narrower mobile, Android navigation and end-to-end acceptance remain in S4. S2: `pnpm typecheck` and UI, app, actions, broker, observation and sessions Vitest files passed, including quick-reject confirmation, cancellation, expiry and lost-response regression. S3: PNGs generated from the approved GUI SVG and visually inspected; `pnpm typecheck` and app, UI and actions tests passed, including static route, MIME, size and boundary checks. S4 includes the full relevant regression suite and real Android Chrome smoke.
+**Ledger:** S1 Completed; S2 Completed; S3 Completed; S4 Blocked. S1: `pnpm typecheck` and the UI, app, actions, observation, listener and sessions Vitest files passed; headless Chrome fixture visually inspected at 500 px for Inbox and detail. S2: `pnpm typecheck` and UI, app, actions, broker, observation and sessions Vitest files passed, including quick-reject confirmation, cancellation, expiry and lost-response regression. S3: PNGs generated from the approved GUI SVG and visually inspected; `pnpm typecheck` and app, UI and actions tests passed, including static route, MIME, size and boundary checks. S4: `pnpm build` and all 773 tests passed; isolated Chrome at 390 px showed Inbox and detail and browser Back returned to Inbox. Real Android Chrome installation and standalone launch remain unverified. Deployment requires separate owner authorization, and an Android test device is not available to this environment. The owner authorized including the existing CHANGE-015 and SPEC-002 amendments on 2026-11-22.
 
 1. **S1 — Mobile UI:** Rework only the existing static HTML/CSS/JS to the Compact/Familiar Inbox and fullscreen detail. Keep pairing, logout, command detail and uncertain-outcome flows intact.
 2. **S2 — Quick Reject:** Add list confirmation, backend-safe existing dispatch, and regression tests for pending/stale/expired/unauthorized/duplicate/unknown-outcome states. Full diff remains mandatory for Approve.

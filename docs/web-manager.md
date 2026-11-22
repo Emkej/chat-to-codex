@@ -52,10 +52,20 @@ the shell is not already configured for that installation. See the
 [production rollout record](verification/artifacts/change-015/production-rollout.md)
 for the preserved prior app and recovery steps.
 
-Review the full patch and target before confirming Approve or Reject. The
-existing write service rechecks the request and remains authoritative. If an
+Approve requires the complete loaded and validated patch diff and an explicit
+confirmation. A pending patch may also be rejected from the Inbox without
+opening its diff; that confirmation identifies the request and target and
+warns that the diff was not reviewed. The existing write service rechecks the
+request and remains authoritative. If an
 action response is lost, the manager reports an unknown outcome and reads the
 same request's receipt; it does not automatically submit the action again.
 Do not treat a pending observation as proof that an earlier dispatch did not
 occur. If the forward is lost, inspect the broker and network before deliberately
 restarting the broker; the browser does not start or recover it.
+
+The manager provides a same-origin web app manifest and icons for installation
+from a supported browser on the private HTTPS origin. Installation and standalone
+launch depend on the browser and device; the manager also works as a normal web
+page. No service worker or offline request storage is provided. CHANGE-017 still
+requires verification of installation and standalone launch on Android Chrome
+before claiming that acceptance gate passed.
