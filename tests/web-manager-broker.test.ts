@@ -209,6 +209,7 @@ describe("broker web listener lifecycle", () => {
       await broker.close();
       broker = await startBroker(options);
       expect((await web(broker.webManagerPort!, "/session", { cookie: session.cookie })).status).toBe(200);
+      fs.writeFileSync(path.join(stateDir, "web-manager", "push.json"), "invalid", { mode: 0o600 });
       const revoked = await fetch(`${broker.localBaseUrl()}/admin/web-manager/revoke-all`, { method: "POST", headers: { authorization: `Bearer ${broker.adminToken}` } });
       expect(revoked.status).toBe(204);
       expect((await web(broker.webManagerPort!, "/session", { cookie: session.cookie })).status).toBe(401);

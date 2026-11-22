@@ -5,12 +5,15 @@ import { html, javascript } from "./assets.js";
 import { css } from "./mobile-styles.js";
 import { icon192, icon512 } from "./pwa-assets.js";
 import type { WebPatchActions } from "./actions.js";
+import type { WebPushStore } from "./push-store.js";
+import { parseChromePushSubscription } from "./push-validation.js";
+import { pushJavascript, serviceWorker } from "./push-assets.js";
 
 const COOKIE = "c2c_web_session";
 const cookieOptions = { httpOnly: true, secure: true, sameSite: "strict" as const, path: "/" };
 
 /** Construct only the isolated handler; the broker owns whether it is ever listened on. */
-export function createWebManagerApp(origin: string, sessions: WebSessions, observation?: WebObservation, actions?: WebPatchActions): express.Express {
+export function createWebManagerApp(origin: string, sessions: WebSessions, observation?: WebObservation, actions?: WebPatchActions, push?: WebPushStore): express.Express {
   const url = new URL(origin);
   if (url.protocol !== "https:" || url.origin !== origin || url.username || url.password) {
     throw new Error("Web manager requires an exact HTTPS origin.");
@@ -25,7 +28,7 @@ export function createWebManagerApp(origin: string, sessions: WebSessions, obser
   app.use((req, res, next) => {
     res.set("Cache-Control", "no-store");
     res.set("X-Content-Type-Options", "nosniff");
-    res.set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.set("Content-Security-Policy", "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     if (Date.now() - windowStart >= 60_000) { windowStart = Date.now(); hits = 0; }
     if (++hits > 240) { res.status(429).end(); return; }
     if (req.get("host") !== url.host || (req.get("origin") && req.get("origin") !== origin) ||
@@ -42,6 +45,8 @@ export function createWebManagerApp(origin: string, sessions: WebSessions, obser
   app.get("/", (_req, res) => { res.type("html").send(html); });
   app.get("/style.css", (_req, res) => { res.type("css").send(css); });
   app.get("/app.js", (_req, res) => { res.type("js").send(javascript); });
+  app.get("/notifications.js", (_req, res) => { res.type("js").send(pushJavascript); });
+  app.get("/sw.js", (_req, res) => { res.type("js").send(serviceWorker); });
   app.get("/manifest.webmanifest", (_req, res) => { res.type("application/manifest+json").send({ name: "C2C Manager", short_name: "C2C", id: "/", start_url: "/", scope: "/", display: "standalone", background_color: "#101419", theme_color: "#101419", icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/icon-512.png", sizes: "512x512", type: "image/png" }] }); });
   app.get("/icon-192.png", (_req, res) => { res.type("png").send(icon192); });
   app.get("/icon-512.png", (_req, res) => { res.type("png").send(icon512); });
@@ -66,10 +71,36 @@ export function createWebManagerApp(origin: string, sessions: WebSessions, obser
   });
   app.post("/session/logout", (req, res) => {
     const secret = token(req.get("cookie"));
-    if (!sessions.authenticated(secret)) { res.status(401).end(); return; }
+    const identity = sessions.identity(secret);
+    if (!identity) { res.status(401).end(); return; }
     sessions.logout(secret);
+    // Revocation remains effective even when stale push state cannot be cleaned.
+    try { push?.remove(identity); } catch { /* Ineligible sessions cannot receive sends. */ }
     res.clearCookie(COOKIE, cookieOptions);
     res.status(204).end();
+  });
+  app.post(["/push/key", "/push/status", "/push/subscribe", "/push/unsubscribe"], (req, res) => {
+    const identity = sessions.identity(token(req.get("cookie")));
+    if (!identity) { res.status(401).end(); return; }
+    if (!push) { res.status(503).end(); return; }
+    const body: unknown = req.body;
+    if (!body || typeof body !== "object" || Array.isArray(body)) { res.status(400).end(); return; }
+    try {
+      if (req.path === "/push/key") {
+        if (Object.keys(body).length) { res.status(400).end(); return; }
+        res.json({ publicKey: push.publicKey() }); return;
+      }
+      if (req.path === "/push/subscribe") {
+        const subscription = parseChromePushSubscription(body);
+        if (!subscription) { res.status(400).end(); return; }
+        push.add(identity, subscription, id => sessions.activeIdentity(id));
+        res.status(204).end(); return;
+      }
+      const endpoint = (body as { endpoint?: unknown }).endpoint;
+      if (Object.keys(body).join(",") !== "endpoint" || typeof endpoint !== "string" || endpoint.length > 2048) { res.status(400).end(); return; }
+      if (req.path === "/push/status") { res.json({ registered: push.has(identity, endpoint) }); return; }
+      push.remove(identity, endpoint); res.status(204).end();
+    } catch { res.status(503).json({ error: "Notifications unavailable." }); }
   });
   app.get(["/inbox", "/inbox/:id"], async (req, res) => {
     if (!sessions.authenticated(token(req.get("cookie")))) { res.status(401).end(); return; }

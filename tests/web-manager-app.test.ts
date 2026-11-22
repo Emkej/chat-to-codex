@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createWebManagerApp } from "../src/web-manager/app.js";
 import { WebSessions } from "../src/web-manager/sessions.js";
 import type { WebPatchActions } from "../src/web-manager/actions.js";
+import { WebPushStore } from "../src/web-manager/push-store.js";
+import { createECDH, randomBytes } from "node:crypto";
 
 const origin = "https://manager.example.test";
 let server: Server, base: string, dir: string, sessions: WebSessions;
@@ -52,6 +54,11 @@ describe("isolated management handler", () => {
     }
     expect((await call("/manifest.webmanifest", { headers: { host: "evil.test" } })).status).toBe(403);
     expect((await call("/service-worker.js")).status).toBe(404);
+    const worker = await call("/sw.js");
+    expect(worker.status).toBe(200);
+    expect(worker.headers.get("content-type")).toContain("javascript");
+    expect(worker.headers.get("content-security-policy")).toContain("worker-src 'self'");
+    expect(worker.body.toString()).not.toContain("addEventListener(\"fetch\"");
     expect((await call("/inbox")).status).toBe(401);
   });
   it("requires HTTPS origin configuration", () => {
@@ -98,5 +105,46 @@ describe("isolated management handler", () => {
       expect((await call(`/patch/cr_${"a".repeat(24)}/approve`, { method: "POST", headers: { ...csrf, cookie }, body: "{}" })).status).toBe(400);
       expect(dispatch).toHaveBeenCalledOnce();
     } finally { base = saved; await new Promise<void>(resolve => alternate.close(() => resolve())); }
+  });
+  it("binds push registration to authenticated sessions and clears it on logout", async () => {
+    const push = new WebPushStore(dir);
+    const alternate = createWebManagerApp(origin, sessions, undefined, undefined, push).listen(0, "127.0.0.1");
+    await new Promise<void>(resolve => alternate.once("listening", resolve));
+    const saved = base; base = `http://127.0.0.1:${(alternate.address() as { port: number }).port}`;
+    try {
+      const headers = { origin, "x-c2c-csrf": "1", "content-type": "application/json" };
+      expect((await call("/push/key", { method: "POST", headers, body: "{}" })).status).toBe(401);
+      const secret = sessions.pair(sessions.createPairing().code)!;
+      const identity = sessions.identity(secret)!;
+      const cookie = `c2c_web_session=${secret}`, auth = { ...headers, cookie };
+      expect((await call("/push/key", { method: "POST", headers: { cookie }, body: "{}" })).status).toBe(403);
+      expect((await call("/push/key", { method: "POST", headers: auth, body: "{}" })).status).toBe(200);
+      const ecdh = createECDH("prime256v1"); ecdh.generateKeys();
+      const subscription = { endpoint: "https://fcm.googleapis.com/fcm/send/test", keys: { p256dh: ecdh.getPublicKey().toString("base64url"), auth: randomBytes(16).toString("base64url") } };
+      expect((await call("/push/subscribe", { method: "POST", headers: auth, body: JSON.stringify(subscription) })).status).toBe(204);
+      const status = await call("/push/status", { method: "POST", headers: auth, body: JSON.stringify({ endpoint: subscription.endpoint }) });
+      expect(JSON.parse(status.body.toString())).toEqual({ registered: true });
+      expect((await call("/session/logout", { method: "POST", headers: auth })).status).toBe(204);
+      expect(push.has(identity, subscription.endpoint)).toBe(false);
+      expect((await call("/push/status", { method: "POST", headers: auth, body: JSON.stringify({ endpoint: subscription.endpoint }) })).status).toBe(401);
+    } finally { base = saved; await new Promise<void>(resolve => alternate.close(() => resolve())); }
+  });
+  it("revokes the session even if push state is corrupt", async () => {
+    const push = new WebPushStore(dir);
+    const alternate = createWebManagerApp(origin, sessions, undefined, undefined, push).listen(0, "127.0.0.1");
+    await new Promise<void>(resolve => alternate.once("listening", resolve));
+    const saved = base; base = `http://127.0.0.1:${(alternate.address() as { port: number }).port}`;
+    try {
+      push.publicKey();
+      const secret = sessions.pair(sessions.createPairing().code)!;
+      fs.writeFileSync(path.join(dir, "web-manager", "push.json"), "invalid");
+      const response = await call("/session/logout", { method: "POST", headers: { origin, "x-c2c-csrf": "1", "content-type": "application/json", cookie: `c2c_web_session=${secret}` }, body: "{}" });
+      expect(response.status).toBe(204);
+      expect(response.headers.get("set-cookie")).toContain("Expires=Thu, 01 Jan 1970");
+      expect(sessions.authenticated(secret)).toBe(false);
+    } finally {
+      fs.rmSync(path.join(dir, "web-manager", "push.json"), { force: true });
+      base = saved; await new Promise<void>(resolve => alternate.close(() => resolve()));
+    }
   });
 });

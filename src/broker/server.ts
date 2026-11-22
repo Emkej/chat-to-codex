@@ -41,6 +41,7 @@ import { createInboxAdminRouter } from "./inbox-admin.js";
 import { InboxEvents } from "./inbox-events.js";
 import { WebSessions } from "../web-manager/sessions.js";
 import { createWebManagerApp } from "../web-manager/app.js";
+import { WebPushStore } from "../web-manager/push-store.js";
 import { closeWebManager, listenWebManager } from "../web-manager/listener.js";
 import { WebObservation } from "../web-manager/observation.js";
 import { WebPatchActions } from "../web-manager/actions.js";
@@ -251,6 +252,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
   const adminGuard = createAdminGuard(adminToken);
   const inboxEvents = new InboxEvents();
   const webSessions = opts.webManager ? new WebSessions(stateDir) : undefined;
+  const webPush = webSessions ? new WebPushStore(stateDir) : undefined;
 
   if (webSessions) {
     app.post("/admin/web-manager/pairing", adminGuard, (_req, res) => {
@@ -258,6 +260,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
     });
     app.post("/admin/web-manager/revoke-all", adminGuard, (_req, res) => {
       webSessions.revokeAll();
+      try { webPush?.clear(); } catch { logger.error("Could not clean revoked push subscriptions."); }
       res.status(204).end();
     });
   }
@@ -508,7 +511,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
     if (opts.webManager && webSessions) {
       const observation = lifecycle && commandRequests ? new WebObservation(lifecycle, commandRequests) : undefined;
       const actions = lifecycle && opts.webManager.forward ? new WebPatchActions(lifecycle) : undefined;
-      webServer = await listenWebManager(createWebManagerApp(opts.webManager.origin, webSessions, observation, actions), opts.webManager.port);
+      webServer = await listenWebManager(createWebManagerApp(opts.webManager.origin, webSessions, observation, actions, webPush), opts.webManager.port);
       if (opts.webManager.forward) {
         const webPort = (webServer.address() as { port: number }).port;
         webForward = await startWebForward(opts.webManager.forward, webPort, () => {

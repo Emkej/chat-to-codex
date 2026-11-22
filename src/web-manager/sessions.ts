@@ -34,8 +34,17 @@ export class WebSessions {
   }
 
   authenticated(token: string): boolean {
-    if (!TOKEN.test(token)) return false;
+    return this.identity(token) !== null;
+  }
+
+  identity(token: string): string | null {
+    if (!TOKEN.test(token)) return null;
     const hash = this.hash(token);
+    return this.activeIdentity(hash) ? hash : null;
+  }
+
+  activeIdentity(hash: string): boolean {
+    if (!/^[a-f0-9]{64}$/.test(hash)) return false;
     return this.read().some((session) => session.expiresAt > Date.now() && session.hash === hash);
   }
 
