@@ -7,6 +7,16 @@ import type { WriteRequestDetails } from "../write-requests/service.js";
 import type { WriteRequestReceipt } from "../write-requests/types.js";
 import { CommandRequestCliError, commandRequestAction, describeCommand, listPendingCommands, printCommandAction } from "./command-requests.js";
 import { escapeTerminalText, terminalSafeJson } from "../terminal/escape.js";
+import { observedRuntime, verifyObservedRuntime } from "./inbox.js";
+
+async function actionRuntime(existingOnly: boolean, expectedInstallation?: string): Promise<RuntimeState> {
+  if (expectedInstallation !== undefined && !existingOnly) throw new WriteRequestCliError("ADMIN_REQUEST_FAILED", "Expected installation requires --existing-broker.");
+  if (!existingOnly) return ensureBroker();
+  const runtime = observedRuntime();
+  if (expectedInstallation !== undefined && expectedInstallation !== runtime.workspaceId) throw new WriteRequestCliError("ADMIN_REQUEST_FAILED", "Selected installation does not match.");
+  await verifyObservedRuntime(runtime, AbortSignal.timeout(5000));
+  return runtime;
+}
 
 interface CliWriteRequest {
   request_id: string;
@@ -244,16 +254,19 @@ export function registerWriteRequestCommands(program: Command): void {
     .description("Approve one request; commands require an explicit cr_ id")
     .argument("[request-id]")
     .option("--json", "machine-readable output", false)
-    .action(async (requestId: string | undefined, options: { json: boolean }) => {
+    .option("--existing-broker", "use only the already running broker", false)
+    .option("--expected-installation <id>", "require the selected installation")
+    .action(async (requestId: string | undefined, options: { json: boolean; existingBroker: boolean; expectedInstallation?: string }) => {
       try {
+        if ((options.existingBroker || options.expectedInstallation !== undefined) && (!requestId || !/^(wr|cr)_[a-f0-9]{24}$/.test(requestId))) throw new WriteRequestCliError("WRITE_REQUEST_NOT_FOUND", "A valid explicit request ID is required.");
         if (requestId?.startsWith("cr_")) {
-          printCommandAction(await commandRequestAction(await ensureBroker(), requestId, "approve"), "approve", options.json);
+          printCommandAction(await commandRequestAction(await actionRuntime(options.existingBroker, options.expectedInstallation), requestId, "approve"), "approve", options.json);
           return;
         }
         let selectedId = requestId;
         let runtime: Awaited<ReturnType<typeof ensureBroker>>;
         if (selectedId) {
-          runtime = await ensureBroker();
+          runtime = await actionRuntime(options.existingBroker, options.expectedInstallation);
         } else {
           const selection = await relevantPendingRequests();
           runtime = selection.runtime;
@@ -278,16 +291,19 @@ export function registerWriteRequestCommands(program: Command): void {
     .description("Reject one request; commands require an explicit cr_ id")
     .argument("[request-id]")
     .option("--json", "machine-readable output", false)
-    .action(async (requestId: string | undefined, options: { json: boolean }) => {
+    .option("--existing-broker", "use only the already running broker", false)
+    .option("--expected-installation <id>", "require the selected installation")
+    .action(async (requestId: string | undefined, options: { json: boolean; existingBroker: boolean; expectedInstallation?: string }) => {
       try {
+        if ((options.existingBroker || options.expectedInstallation !== undefined) && (!requestId || !/^(wr|cr)_[a-f0-9]{24}$/.test(requestId))) throw new WriteRequestCliError("WRITE_REQUEST_NOT_FOUND", "A valid explicit request ID is required.");
         if (requestId?.startsWith("cr_")) {
-          printCommandAction(await commandRequestAction(await ensureBroker(), requestId, "reject"), "reject", options.json);
+          printCommandAction(await commandRequestAction(await actionRuntime(options.existingBroker, options.expectedInstallation), requestId, "reject"), "reject", options.json);
           return;
         }
         let selectedId = requestId;
         let runtime: Awaited<ReturnType<typeof ensureBroker>>;
         if (selectedId) {
-          runtime = await ensureBroker();
+          runtime = await actionRuntime(options.existingBroker, options.expectedInstallation);
         } else {
           const selection = await relevantPendingRequests();
           runtime = selection.runtime;

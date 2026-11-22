@@ -1,0 +1,10 @@
+# CHANGE-014 S1b watch verification
+
+2026-11-21. An isolated, task-created broker and state directory were used with the compiled S1a/S1b code; the user's broker was not restarted or modified. From Windows, `wsl.exe --list --running --quiet` was checked immediately before each `wsl.exe -d Ubuntu --exec` invocation, using fixed arguments, an explicit isolated `C2C_STATE_DIR`/`C2C_HOME`, and Node 24.22.1.
+
+- The real `c2c watch --json` emitted a schema-1 `ready` event. A synthetic command request persisted by the isolated broker produced one schema-1 `changed` event with no request data. The command was not approved or executed.
+- Closing the task-owned broker produced stream EOF, `WATCH_DISCONNECTED` on stderr, and exit 1. No automatic reconnect or broker startup occurred.
+- A newly started task-owned broker and fresh watch produced a new `ready`; a subsequent `c2c inbox --json` snapshot returned the persisted synthetic request. The new broker was a fixture only, not the user's existing broker. The test used direct Windows process invocations, not a Tauri/React client or its reconnect scheduler.
+- The compiled watch was sampled against an isolated local broker. Four 16 s synthetic runs recorded 40–60 ms idle CPU and approximately 101–116 MiB RSS; a 60 s run recorded 110 ms idle CPU and approximately 96–115 MiB RSS. Broker heartbeats produced no stdout event or persisted-state change. The 60 s run preceded the final closed-output error-guard fixes; the last 16 s run includes them. See [watch-resource.json](watch-resource.json) and [watch-resource.mjs](watch-resource.mjs). These short samples do not establish long-term memory stability or production VM cost.
+
+The Windows smoke preceded the final stdout error-guard refinements; those error paths were subsequently exercised by isolated automated tests, not by repeating the Windows smoke. The task-owned brokers and disposable state were stopped and removed. Windows no-wake scheduling, event coalescing during a snapshot, notifications and one-shot expiry scheduling remain desktop-layer S2/S3 verification.

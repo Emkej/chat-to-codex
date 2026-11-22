@@ -37,6 +37,8 @@ import { captureBrokerRuntimeIdentity } from "./runtime-identity.js";
 import { CommandRequestService } from "../command-requests/service.js";
 import { CommandRequestStore } from "../command-requests/store.js";
 import { createCommandRequestAdminRouter } from "./command-request-admin.js";
+import { createInboxAdminRouter } from "./inbox-admin.js";
+import { InboxEvents } from "./inbox-events.js";
 
 export const CONNECTOR_DISPLAY_NAME = "Chat to Codex";
 
@@ -231,6 +233,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
   // ---- Admin API (loopback + admin token only; CLI/local tooling) -----------
 
   const adminGuard = createAdminGuard(adminToken);
+  const inboxEvents = new InboxEvents();
 
   app.post("/admin/pairing", adminGuard, (_req, res) => {
     const session = pairing.create();
@@ -380,7 +383,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
     if (process.platform === "linux") {
       writeOwner = await acquireWriteOwner(stateDir);
       lifecycle = new WriteRequestService({
-        store: new WriteRequestStore(stateDir),
+        store: new WriteRequestStore(stateDir, () => inboxEvents.changed()),
         resolveTarget: (workspaceId, worktreeId) => {
           const target = resolveRegisteredWorkspaceTarget(registry, workspaceId, worktreeId, undefined, {
             allowCrossNamespace: true,
@@ -397,7 +400,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
       app.use("/admin/write-requests", createWriteRequestAdminRouter(lifecycle, adminGuard));
       try {
         const commands = new CommandRequestService({
-          store: new CommandRequestStore(stateDir),
+          store: new CommandRequestStore(stateDir, () => inboxEvents.changed()),
           resolveTarget: (workspaceId, worktreeId) => {
             const target = resolveRegisteredWorkspaceTarget(registry, workspaceId, worktreeId);
             return { workspace: target.workspace, workspaceId: target.registration.id, ...(target.worktreeId ? { worktreeId: target.worktreeId } : {}) };
@@ -406,6 +409,8 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
         await commands.initialize();
         app.use("/admin/command-requests", createCommandRequestAdminRouter(commands, adminGuard));
         commandRequests = commands;
+        app.use('/admin/inbox', createInboxAdminRouter(lifecycle, commands, adminGuard));
+        app.get('/admin/inbox-events', adminGuard, (req, res) => inboxEvents.subscribe(req, res));
       } catch {
         logger.warn("Command capability is unavailable; command state requires local repair.");
       }
@@ -466,6 +471,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
     if (closed) return;
     closed = true;
     try {
+      inboxEvents.close();
       await commandRequests?.close();
       await tunnel.stop().catch(() => undefined);
       await new Promise<void>((resolve) => server.close(() => resolve()));

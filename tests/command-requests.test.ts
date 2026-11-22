@@ -164,6 +164,140 @@ describe("command domain and exact runner", () => {
     expect(fs.readFileSync(file)).toEqual(bytes);
     await f.create(); expect(fs.existsSync(file)).toBe(false);
   });
+  it("validates the whole history before pruning any expired records", async () => {
+    let now = Date.now();
+    const f = await fixture({ now: () => now }), expired = await f.create(), corrupt = await f.create();
+    const expiredFile = path.join(f.store.directory, expired.id + ".json");
+    const before = fs.readFileSync(expiredFile);
+    fs.writeFileSync(path.join(f.store.directory, corrupt.id + ".json"), "{}");
+    now += WINDOW_MS;
+    await expect(f.create()).rejects.toMatchObject({ code: "INTERNAL_ERROR" });
+    expect(fs.readFileSync(expiredFile)).toEqual(before);
+  });
+  it("serializes lifecycle actions and shutdown while asynchronous pruning is in progress", async () => {
+    const f = await fixture(), request = await f.create();
+    let release!: () => void, entered!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const original = f.store.visitObserved.bind(f.store);
+    vi.spyOn(f.store, "visitObserved").mockImplementationOnce(async (...args) => {
+      entered(); await gate; return original(...args);
+    });
+    const first = f.service.reject(request.id);
+    await started;
+    const second = f.service.reject(request.id);
+    let closed = false;
+    const closing = f.service.close().then(() => { closed = true; });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(closed).toBe(false);
+    expect(f.store.get(request.id)?.status).toBe("pending");
+    expect((await f.service.observeRequest(request.id)).status).toBe("pending");
+    expect((await f.service.observeInbox()).requests.map(item => item.request_id)).toContain(request.id);
+    release();
+    expect((await first).status).toBe("rejected");
+    await expect(second).rejects.toMatchObject({ code: "COMMAND_BUSY" });
+    await closing;
+    expect((await f.service.observeRequest(request.id)).status).toBe("rejected");
+  });
+  it("rejects writes queued after shutdown without changing records after close", async () => {
+    const f = await fixture(), first = await f.create(), other = await f.create();
+    let release!: () => void, entered!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const original = f.store.visitObserved.bind(f.store);
+    vi.spyOn(f.store, "visitObserved").mockImplementationOnce(async (...args) => { entered(); await gate; return original(...args); });
+    const ongoing = f.service.reject(first.id);
+    await started;
+    const closing = f.service.close();
+    const writes = Promise.allSettled([f.create(), f.service.reject(other.id), f.service.approve(other.id)]);
+    release();
+    expect((await ongoing).status).toBe("rejected");
+    await closing;
+    const before = fs.readdirSync(f.store.directory).sort().map(name => [name, fs.readFileSync(path.join(f.store.directory, name), "utf8")]);
+    for (const result of await writes) {
+      expect(result.status).toBe("rejected");
+      if (result.status === "rejected") expect(result.reason).toMatchObject({ code: "COMMAND_BUSY" });
+    }
+    expect(fs.readdirSync(f.store.directory).sort().map(name => [name, fs.readFileSync(path.join(f.store.directory, name), "utf8")])).toEqual(before);
+  });
+  it("waits for terminal pruning on shutdown even after the running slot is released", async () => {
+    const fake = childFixture(), f = await fixture({ runnerOptions: { spawnProcess: fake.spawnProcess } });
+    const request = await f.create(), approval = f.service.approve(request.id);
+    await vi.waitFor(() => expect(fake.spawnProcess).toHaveBeenCalled());
+    fake.child.emit("spawn"); await approval;
+    let release!: () => void, entered!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const original = f.store.visitObserved.bind(f.store);
+    vi.spyOn(f.store, "visitObserved").mockImplementationOnce(async (...args) => {
+      entered(); await gate; return original(...args);
+    });
+    fake.child.stdout.end(); fake.child.stderr.end();
+    fake.child.emit("exit", 0, null); fake.child.emit("close");
+    try {
+      await started;
+      expect(f.store.get(request.id)?.status).toBe("completed");
+      let closed = false;
+      const closing = f.service.close().then(() => { closed = true; });
+      await new Promise(resolve => setTimeout(resolve, 20));
+      expect(closed).toBe(false);
+      release(); await closing;
+    } finally { release(); }
+  });
+  it("yields to the event loop while pruning retained command output", async () => {
+    const f = await fixture(), request = await f.create();
+    const output = "x".repeat(OUTPUT_BYTES);
+    for (let i = 0; i < 100; i++) {
+      f.store.create({ ...request, id: `cr_${i.toString(16).padStart(24, "0")}`, status: "completed",
+        startedAt: request.createdAt, resolvedAt: request.createdAt,
+        result: { exitCode: 0, signal: null, stdout: output, stderr: output, stdoutTruncated: false, stderrTruncated: false, outputIncomplete: false } });
+    }
+    let ticks = 0, maxDelay = 0, last = performance.now();
+    const timer = setInterval(() => { const now = performance.now(); ticks++; maxDelay = Math.max(maxDelay, now - last); last = now; }, 10);
+    try {
+      expect((await f.service.reject(request.id)).status).toBe("rejected");
+      expect(ticks).toBeGreaterThan(0);
+      expect(maxDelay).toBeLessThan(500);
+    } finally { clearInterval(timer); await f.service.close(); }
+  }, 15000);
+  it("yields between expiry writes while preserving expiry and retention", async () => {
+    let now = Date.now();
+    const f = await fixture({ now: () => now }), target = await f.create();
+    const ids = Array.from({ length: 50 }, (_, i) => `cr_${i.toString(16).padStart(24, "0")}`);
+    for (const id of ids) f.store.create({ ...target, id });
+    f.store.update({ ...target, expiresAt: new Date(now + 2 * WINDOW_MS).toISOString() });
+    now += WINDOW_MS;
+    let writes = 0, writesAtYield = 0;
+    const original = f.store.update.bind(f.store);
+    vi.spyOn(f.store, "update").mockImplementation(record => {
+      original(record);
+      if (record.status === "expired" && ++writes === 1) setImmediate(() => { writesAtYield = writes; });
+    });
+    expect((await f.service.reject(target.id)).status).toBe("rejected");
+    expect(writesAtYield).toBe(1);
+    for (const id of ids) expect(f.store.get(id)).toMatchObject({ status: "expired", resolvedAt: target.expiresAt });
+    now += WINDOW_MS;
+    await f.create();
+    for (const id of ids) expect(f.store.get(id)).toBeNull();
+    await f.service.close();
+  });
+  it("stops the expiry batch and fails the action if a write fails", async () => {
+    let now = Date.now();
+    const f = await fixture({ now: () => now }), target = await f.create();
+    for (let i = 0; i < 3; i++) f.store.create({ ...target, id: `cr_${i.toString(16).padStart(24, "0")}` });
+    f.store.update({ ...target, expiresAt: new Date(now + 2 * WINDOW_MS).toISOString() });
+    now += WINDOW_MS;
+    const original = f.store.update.bind(f.store);
+    let expiredWrites = 0;
+    vi.spyOn(f.store, "update").mockImplementation(record => {
+      if (record.status === "expired" && ++expiredWrites === 2) throw new Error("write failed");
+      original(record);
+    });
+    await expect(f.service.reject(target.id)).rejects.toThrow("write failed");
+    expect(f.store.get(target.id)?.status).toBe("pending");
+    expect(f.store.list().filter(record => record.status === "expired")).toHaveLength(1);
+    await f.service.close();
+  });
   it("restart signals only stored leader and never respawns; running is never pruned", async () => {
     const f = await fixture(), r = await f.create();
     f.store.update({ ...r, status: "running", leader: { pid: 123, startTimeTicks: "456" } });

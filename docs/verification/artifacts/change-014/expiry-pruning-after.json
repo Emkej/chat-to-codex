@@ -1,0 +1,27 @@
+{
+  "node": "v24.22.1",
+  "timestamp": "2026-11-21T15:24:54.138Z",
+  "results": [
+    {
+      "run": 1,
+      "expired": 300,
+      "action_ms": 1274.1,
+      "max_timer_interval_ms": 19.2,
+      "ticks": 118
+    },
+    {
+      "run": 2,
+      "expired": 300,
+      "action_ms": 1162,
+      "max_timer_interval_ms": 15.5,
+      "ticks": 112
+    },
+    {
+      "run": 3,
+      "expired": 300,
+      "action_ms": 1229.7,
+      "max_timer_interval_ms": 14.2,
+      "ticks": 117
+    }
+  ]
+}

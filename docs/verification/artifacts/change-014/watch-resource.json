@@ -1,0 +1,12 @@
+{
+  "date": "2026-11-21",
+  "method": "Built S1b CLI and an isolated task-owned broker; /proc samples after ready at 0, 8 and 16 seconds; getconf CLK_TCK for CPU conversion; shared WSL host",
+  "runs": [
+    { "ready_ms": 305.1, "idle_seconds": 16, "rss_kib": [119080, 112024, 112032], "idle_cpu_ms": 40, "heartbeat_survived": true, "idle_events": 0, "persisted_state_unchanged": true, "exit_code": 0 },
+    { "ready_ms": 327.9, "idle_seconds": 16, "rss_kib": [103460, 112304, 112312], "idle_cpu_ms": 60, "heartbeat_survived": true, "idle_events": 0, "persisted_state_unchanged": true, "exit_code": 0 },
+    { "ready_ms": 284.9, "idle_seconds": 60, "rss_kib": [117592, 97828, 97876], "idle_cpu_ms": 110, "heartbeat_survived": true, "idle_events": 0, "persisted_state_unchanged": true, "exit_code": 0 },
+    { "ready_ms": 262.9, "idle_seconds": 16, "rss_kib": [103192, 111992, 111996], "idle_cpu_ms": 40, "heartbeat_survived": true, "idle_events": 0, "persisted_state_unchanged": true, "exit_code": 0 },
+    { "ready_ms": 306.3, "idle_seconds": 16, "rss_kib": [117892, 112256, 112264], "idle_cpu_ms": 40, "heartbeat_survived": true, "idle_events": 0, "persisted_state_unchanged": true, "exit_code": 0 }
+  ],
+  "limits": "Five synthetic idle runs; not proof of long-term memory stability, production workload, Windows CPU, VM memory, or reconnect behavior. The 60-second run preceded the final closed-output error-guard fixes; the last 16-second run includes them."
+}

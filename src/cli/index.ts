@@ -44,6 +44,8 @@ import { PRODUCT_NAME, VERSION } from "../version.js";
 import { registerWriteRequestCommands } from "./write-requests.js";
 import { registerManagerCommand } from "./manager-command.js";
 import { registerWorkspaceRemoveCommand } from "./workspace-remove.js";
+import { registerInboxCommand } from "./inbox.js";
+import { registerWatchCommand } from "./watch.js";
 
 const program = new Command();
 
@@ -183,6 +185,8 @@ program
 registerWriteRequestCommands(program);
 registerManagerCommand(program);
 registerWorkspaceRemoveCommand(program);
+registerInboxCommand(program);
+registerWatchCommand(program);
 
 // ---------------------------------------------------------------- serve (internal)
 

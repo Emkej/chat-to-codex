@@ -45,10 +45,10 @@ export async function observePending(
 
 export async function observeRequest(
   store: WriteRequestStore, budget: WriteReadBudget, now: number,
-  id: string, workspaceId: string, includePatch: boolean
+  id: string, workspaceId: string | undefined, includePatch: boolean
 ): Promise<WriteRequestReceipt & { patch?: string }> {
   const record = await store.getObserved(id, budget);
-  if (!record || record.workspaceId !== workspaceId) {
+  if (!record || (workspaceId !== undefined && record.workspaceId !== workspaceId)) {
     throw new WriteRequestError("WRITE_REQUEST_NOT_FOUND", "Write request was not found in the selected workspace.");
   }
   // Project expiry in memory only. Reconciliation is receipt-only, including terminal outcomes.

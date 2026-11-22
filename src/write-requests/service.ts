@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { addInboxItem, emptyInboxPage, patchInboxItem, type InboxPage } from "../inbox/contract.js";
 import { LifecycleMutex } from "./lifecycle-mutex.js";
 import { WriteReadBudget } from "./read-budget.js";
 import { observePending, observeRequest, type WriteObservationOptions, type PendingObservation } from "./observation.js";
@@ -276,7 +277,19 @@ export class WriteRequestService {
     return this.readObserved(options, (budget, now) => observePending(this.store, budget, now, workspaceId, limit));
   }
 
-  async observeRequest(id: string, workspaceId: string, includePatch = false, options: WriteObservationOptions = {}): Promise<WriteRequestDetails> {
+  async observeInbox(options: WriteObservationOptions & { at?: number } = {}): Promise<InboxPage> {
+    return this.readObserved(options, async (budget, now) => {
+      now = options.at ?? now;
+      const page = emptyInboxPage();
+      await this.store.visitObserved(budget, (record) => {
+        if (record.status === 'pending' && Date.parse(record.expiresAt!) > now) addInboxItem(page, patchInboxItem(record));
+      });
+      budget.check();
+      return page;
+    });
+  }
+
+  async observeRequest(id: string, workspaceId: string | undefined, includePatch = false, options: WriteObservationOptions = {}): Promise<WriteRequestDetails> {
     return this.readObserved(options, (budget, now) => observeRequest(this.store, budget, now, id, workspaceId, includePatch));
   }
 

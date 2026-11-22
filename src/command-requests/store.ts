@@ -5,7 +5,7 @@ import { COMMAND_ID, CommandRequestError, OUTPUT_BYTES, terminal, validateInput,
 
 const KEYS = new Set(["id", "kind", "status", "workspaceId", "worktreeId", "argv", "cwd", "reason", "createdAt", "expiresAt", "startedAt", "resolvedAt", "resolutionCode", "leader", "result"]);
 const date = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
-function validate(value: unknown): asserts value is CommandRecord {
+function validateCommandRecord(value: unknown): asserts value is CommandRecord {
   const r = value as CommandRecord;
   if (!r || typeof r !== "object" || Array.isArray(r) || Object.keys(r).some((key) => !KEYS.has(key)) ||
     !COMMAND_ID.test(r.id) || r.kind !== "command" ||
@@ -39,7 +39,7 @@ function storageError(): CommandRequestError {
 /** Installation writer lease is held by the broker; this store introduces no second owner. */
 export class CommandRequestStore {
   readonly directory: string;
-  constructor(stateDir: string) {
+  constructor(stateDir: string, private readonly onChange?: () => void) {
     fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
     this.directory = path.join(fs.realpathSync(stateDir), "command-requests");
     fs.mkdirSync(this.directory, { recursive: true, mode: 0o700 });
@@ -57,7 +57,7 @@ export class CommandRequestStore {
       const stat = fs.fstatSync(fd);
       if (!stat.isFile() || stat.size > 4 * 1024 * 1024) throw storageError();
       const r: unknown = JSON.parse(fs.readFileSync(fd, "utf8"));
-      validate(r);
+      validateCommandRecord(r);
       if (r.id !== id) throw storageError();
       return r;
     } catch (e) {
@@ -73,22 +73,64 @@ export class CommandRequestStore {
       return r;
     });
   }
+  async getObserved(id: string, signal: AbortSignal, check: () => void): Promise<CommandRecord | null> {
+    let handle: fs.promises.FileHandle | undefined;
+    try {
+      check();
+      handle = await fs.promises.open(this.file(id), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+      check();
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.size > 4 * 1024 * 1024) throw storageError();
+      const value: unknown = JSON.parse(await handle.readFile({ encoding: 'utf8', signal }));
+      check();
+      validateCommandRecord(value);
+      if (value.id !== id) throw storageError();
+      return value;
+    } catch (error) {
+      check();
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw storageError();
+    } finally { await handle?.close(); }
+  }
+  /** Read one validated record at a time without retaining history or following symlinks. */
+  async visitObserved(signal: AbortSignal, check: () => void, visit: (record: CommandRecord) => void): Promise<void> {
+    let directory: fs.Dir | undefined;
+    try {
+      check();
+      directory = await fs.promises.opendir(this.directory);
+      for (;;) {
+        check();
+        const entry = await directory.read();
+        check();
+        if (!entry) break;
+        if (!entry.name.endsWith('.json')) continue;
+        const id = entry.name.slice(0, -5);
+        const value = await this.getObserved(id, signal, check);
+        if (!value) throw storageError();
+        visit(value);
+      }
+      check();
+    } catch (error) { check(); throw storageError(); }
+    finally { await directory?.close(); }
+  }
   create(record: CommandRecord): void { this.persist(record, true); }
   update(record: CommandRecord): void { this.persist(record, false); }
-  remove(id: string): void { fs.unlinkSync(this.file(id)); }
+  remove(id: string): void { fs.unlinkSync(this.file(id)); this.changed(); }
+  private changed(): void { try { this.onChange?.(); } catch { /* Notification cannot change persistence outcome. */ } }
   private persist(record: CommandRecord, create: boolean): void {
     const file = this.file(record.id);
     const temp = path.join(this.directory, `.${record.id}.${randomBytes(8).toString("hex")}.tmp`);
     let fd: number | undefined;
+    let published = false;
     try {
-      validate(record);
+      validateCommandRecord(record);
       if (!create && !this.get(record.id)) throw storageError();
       fd = fs.openSync(temp, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY, 0o600);
       fs.writeFileSync(fd, JSON.stringify(record));
       fs.fsyncSync(fd);
       fs.closeSync(fd); fd = undefined;
-      if (create) { fs.linkSync(temp, file); fs.unlinkSync(temp); }
-      else fs.renameSync(temp, file);
+      if (create) { fs.linkSync(temp, file); published = true; fs.unlinkSync(temp); }
+      else { fs.renameSync(temp, file); published = true; }
       const dir = fs.openSync(this.directory, fs.constants.O_RDONLY);
       try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
     } catch {
@@ -96,6 +138,7 @@ export class CommandRequestStore {
     } finally {
       if (fd !== undefined) fs.closeSync(fd);
       try { fs.unlinkSync(temp); } catch { /* already renamed/removed */ }
+      if (published) this.changed();
     }
   }
 }

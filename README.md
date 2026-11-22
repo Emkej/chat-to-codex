@@ -213,6 +213,8 @@ c2c broker start
 c2c broker status
 c2c broker pair
 c2c manager
+c2c inbox --json
+c2c watch --json
 c2c doctor
 c2c pair
 c2c unpair
@@ -227,6 +229,50 @@ c2c stop
 ```
 
 Use `--json` on non-interactive commands for tooling. `c2c manager` requires an interactive terminal.
+
+`c2c inbox --json` reads the already running broker's global pending patch and
+command inbox across workspaces and worktrees. It never starts or repairs the
+broker. The versioned response has `schema_version: 1`, `state: "ok"`,
+`captured_at`, `total_pending`, `requests`, `overflow`, and nullable
+`next_expiry_at`. At most 100 metadata-only items are sorted by creation time
+descending and then request ID ascending. The total and earliest expiry cover
+the full completed scan, including omitted items. The two stores are observed
+independently, so a concurrent lifecycle change may be seen between scans.
+
+Use `c2c inbox --id <request-id> --json` for read-only detail and terminal
+reconciliation, or add `--diff` for a pending patch's full diff. Command detail
+contains literal `argv`, `cwd`, and `reason`; neither summaries nor details
+include command output. Failed or incomplete reads exit nonzero and return
+`state: "unavailable"` with an explicit error code; they are never empty
+snapshots. The normal profile-selection rules apply, including `c2ct`'s isolated
+test profile. A broker predating this command must be updated separately.
+
+For an explicit request ID, `c2c approve <id> --existing-broker --json` and
+`c2c reject <id> --existing-broker --json` verify and use only the selected
+running broker. They do not start or recover it. Without `--existing-broker`,
+the existing CLI lifecycle behavior is unchanged.
+
+`c2c watch --json` subscribes to the running broker's local authenticated
+invalidation stream. It writes newline-delimited JSON containing only
+`{"schema_version":1,"event":"ready"}` or `{"schema_version":1,"event":"changed"}`.
+The consumer fetches a complete `c2c inbox --json` snapshot after `ready` and
+after changes, coalescing changes during an active snapshot, and refreshes at
+`next_expiry_at`. Events are hints; they contain no request data or token.
+The command never starts the broker or retries connections. EOF, malformed
+events, timeout, or broker loss terminate it with a nonzero exit and a concise
+error on stderr; the caller owns delayed reconnect and resynchronization.
+Interrupting the command ends the watch; while connected, it can keep its WSL
+distro running. The `c2ct` wrapper uses the same signal behavior in its test profile.
+
+Desktop clients can request `c2c watch --include-identity --json`; the `ready`
+event then includes `installation_id`. Pass that exact value as
+`--expected-installation <id>` to `c2c inbox` and to explicit
+`approve`/`reject` actions with `--existing-broker`. These commands refuse a
+different selected installation before reading its requests or sending an action.
+The identity is not the broker's admin token.
+For Windows callers, check that the selected WSL distro is running immediately
+before each invocation; a stopped or unknown distro is offline. A distro that
+stops after a successful check may still be woken by the ensuing invocation.
 
 `c2c remove` unregisters the registered target containing the current directory;
 `c2c remove <workspace-id>` removes an explicit registration, including a stale

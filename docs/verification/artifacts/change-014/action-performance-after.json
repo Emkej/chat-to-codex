@@ -1,0 +1,240 @@
+{
+  "node": "v24.22.1",
+  "timestamp": "2026-11-21T15:17:13.217Z",
+  "results": [
+    {
+      "history": 0,
+      "bytes": 0,
+      "action": "approve",
+      "run": 1,
+      "cli_ms": 339.7,
+      "settled_ms": 350.3,
+      "max_timer_interval_ms": 13.8,
+      "prune_ms": [
+        1.7,
+        1.8
+      ]
+    },
+    {
+      "history": 0,
+      "bytes": 0,
+      "action": "approve",
+      "run": 2,
+      "cli_ms": 346,
+      "settled_ms": 356.7,
+      "max_timer_interval_ms": 10.9,
+      "prune_ms": [
+        1.6,
+        2
+      ]
+    },
+    {
+      "history": 0,
+      "bytes": 0,
+      "action": "approve",
+      "run": 3,
+      "cli_ms": 850.9,
+      "settled_ms": 861.5,
+      "max_timer_interval_ms": 16.3,
+      "prune_ms": [
+        9,
+        6.7
+      ]
+    },
+    {
+      "history": 0,
+      "bytes": 0,
+      "action": "reject",
+      "run": 1,
+      "cli_ms": 818.5,
+      "settled_ms": 829.1,
+      "max_timer_interval_ms": 15.1,
+      "prune_ms": [
+        3.4,
+        2.9
+      ]
+    },
+    {
+      "history": 0,
+      "bytes": 0,
+      "action": "reject",
+      "run": 2,
+      "cli_ms": 1133.5,
+      "settled_ms": 1143.1,
+      "max_timer_interval_ms": 40.6,
+      "prune_ms": [
+        4.4,
+        10.4
+      ]
+    },
+    {
+      "history": 0,
+      "bytes": 0,
+      "action": "reject",
+      "run": 3,
+      "cli_ms": 790.4,
+      "settled_ms": 801,
+      "max_timer_interval_ms": 82.8,
+      "prune_ms": [
+        16.1,
+        4
+      ]
+    },
+    {
+      "history": 30,
+      "bytes": 32768,
+      "action": "approve",
+      "run": 1,
+      "cli_ms": 700.8,
+      "settled_ms": 712,
+      "max_timer_interval_ms": 21.5,
+      "prune_ms": [
+        29.2,
+        41.5
+      ]
+    },
+    {
+      "history": 30,
+      "bytes": 32768,
+      "action": "approve",
+      "run": 2,
+      "cli_ms": 462.4,
+      "settled_ms": 483.2,
+      "max_timer_interval_ms": 15.8,
+      "prune_ms": [
+        24.5,
+        23.1
+      ]
+    },
+    {
+      "history": 30,
+      "bytes": 32768,
+      "action": "approve",
+      "run": 3,
+      "cli_ms": 413.1,
+      "settled_ms": 423.7,
+      "max_timer_interval_ms": 14.1,
+      "prune_ms": [
+        21.5,
+        21.1
+      ]
+    },
+    {
+      "history": 30,
+      "bytes": 32768,
+      "action": "reject",
+      "run": 1,
+      "cli_ms": 404.3,
+      "settled_ms": 414.8,
+      "max_timer_interval_ms": 11,
+      "prune_ms": [
+        21.7,
+        21.7
+      ]
+    },
+    {
+      "history": 30,
+      "bytes": 32768,
+      "action": "reject",
+      "run": 2,
+      "cli_ms": 451.7,
+      "settled_ms": 462.1,
+      "max_timer_interval_ms": 10.7,
+      "prune_ms": [
+        22.2,
+        23.2
+      ]
+    },
+    {
+      "history": 30,
+      "bytes": 32768,
+      "action": "reject",
+      "run": 3,
+      "cli_ms": 382.9,
+      "settled_ms": 393.7,
+      "max_timer_interval_ms": 11.6,
+      "prune_ms": [
+        22.3,
+        23.4
+      ]
+    },
+    {
+      "history": 300,
+      "bytes": 262144,
+      "action": "approve",
+      "run": 1,
+      "cli_ms": 1075.9,
+      "settled_ms": 1843.4,
+      "max_timer_interval_ms": 29.2,
+      "prune_ms": [
+        721.9,
+        777.8
+      ]
+    },
+    {
+      "history": 300,
+      "bytes": 262144,
+      "action": "approve",
+      "run": 2,
+      "cli_ms": 974.1,
+      "settled_ms": 1576.3,
+      "max_timer_interval_ms": 15.7,
+      "prune_ms": [
+        630,
+        606.6
+      ]
+    },
+    {
+      "history": 300,
+      "bytes": 262144,
+      "action": "approve",
+      "run": 3,
+      "cli_ms": 1472.5,
+      "settled_ms": 2192.6,
+      "max_timer_interval_ms": 21.2,
+      "prune_ms": [
+        964.3,
+        725.8
+      ]
+    },
+    {
+      "history": 300,
+      "bytes": 262144,
+      "action": "reject",
+      "run": 1,
+      "cli_ms": 1734.6,
+      "settled_ms": 1745,
+      "max_timer_interval_ms": 15.2,
+      "prune_ms": [
+        643.7,
+        675.2
+      ]
+    },
+    {
+      "history": 300,
+      "bytes": 262144,
+      "action": "reject",
+      "run": 2,
+      "cli_ms": 1601.5,
+      "settled_ms": 1611.8,
+      "max_timer_interval_ms": 14.2,
+      "prune_ms": [
+        647,
+        609.1
+      ]
+    },
+    {
+      "history": 300,
+      "bytes": 262144,
+      "action": "reject",
+      "run": 3,
+      "cli_ms": 1941.4,
+      "settled_ms": 1951.9,
+      "max_timer_interval_ms": 15.2,
+      "prune_ms": [
+        794.4,
+        760.7
+      ]
+    }
+  ]
+}

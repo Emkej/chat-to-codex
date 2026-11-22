@@ -1,0 +1,12 @@
+{
+  "date": "2026-11-21",
+  "environment": { "distro": "C2C-S0B-9F237C2A", "wsl_version": 2, "rootfs": "local cached node:24.22.1-bookworm-slim", "shared_vm_running": true, "existing_ubuntu_and_docker_desktop_restarted": false, "existing_broker_restarted": false },
+  "no_wake_guard": { "initially_running": false, "dispatched": false, "running_after_guard": false },
+  "forced_race": { "precheck_running": true, "stopped_before_exec": true, "exec_ms": 733.9, "running_after_exec": true },
+  "stopped_distro_exec_true_ms": [659.0, 783.9, 775.1],
+  "stopped_distro_inbox_unavailable_ms": [1248.5, 1584.9, 1342.1],
+  "natural_stop_after_short_process_ms": 16244.5,
+  "watch_and_local_broker": { "watch_and_distro_alive_through_ms": 25216.9, "broker_and_distro_alive_10s_after_watch": true, "watch_exit": 0, "broker_exit": 0, "natural_stop_after_broker_exit_ms": 16633.3, "watch_cpu_us": 476472, "watch_peak_rss_kib": 122408 },
+  "watch_with_external_synthetic_broker": { "watch_and_distro_alive_through_ms": 30258.5, "watch_test_deadline_ms": 35000, "watch_exit": 0, "natural_stop_after_watch_exit_ms": 16554.8, "watch_cpu_us": 728816, "watch_peak_rss_kib": 122432 },
+  "cleanup": { "test_distro_unregistered": true, "windows_temp_directory_removed": true, "shared_wsl_state_removed": true, "linux_work_directory_removed": true, "temporary_docker_container_removed": true }
+}

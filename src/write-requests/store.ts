@@ -47,7 +47,7 @@ function decodeRecord(text: string, id: string): WriteRequestRecord {
 export class WriteRequestStore {
   readonly directory: string;
 
-  constructor(stateDir = getStateDir()) {
+  constructor(stateDir = getStateDir(), private readonly onChange?: () => void) {
     try {
       const canonicalStateDir = fs.realpathSync.native(ensureDir(path.resolve(stateDir)));
       this.directory = ensureDir(path.join(canonicalStateDir, "write-requests"));
@@ -66,6 +66,7 @@ export class WriteRequestStore {
     const file = this.filePath(record.id);
     if (fs.existsSync(file)) throw storageError(new Error("Write request id already exists."));
     this.writeAtomic(file, record, true);
+    this.changed();
   }
 
   get(id: string): WriteRequestRecord | null {
@@ -153,18 +154,22 @@ export class WriteRequestStore {
     const file = this.filePath(record.id);
     if (!fs.existsSync(file)) throw new WriteRequestError("WRITE_REQUEST_NOT_FOUND", "Write request was not found.");
     this.writeAtomic(file, record, false);
+    this.changed();
   }
 
   remove(id: string): boolean {
     const file = this.filePath(id);
     try {
       fs.unlinkSync(file);
+      this.changed();
       return true;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
       throw storageError(error);
     }
   }
+
+  private changed(): void { try { this.onChange?.(); } catch { /* Notification cannot change persistence outcome. */ } }
 
   private writeAtomic(file: string, record: WriteRequestRecord, createOnly: boolean): void {
     const temp = path.join(this.directory, "." + record.id + "." + process.pid + "." + randomBytes(8).toString("hex") + ".tmp");

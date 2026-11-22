@@ -1,0 +1,15 @@
+{
+  "date": "2026-11-21",
+  "environment": { "wsl_version": "3.0.5.0", "distro": "Ubuntu", "node": "24.22.1", "distro_was_running": true, "broker": "isolated POC process", "command_history_before_measurement": 13, "installed_cli": "/usr/local/bin/c2c", "installed_cli_version": "0.2.0", "measured_cli": "compiled isolated S1a copy" },
+  "warm_snapshots": [
+    { "elapsed_ms": 505.0, "cpu_us": 463106, "max_rss_kib": 116068 },
+    { "elapsed_ms": 541.1, "cpu_us": 507960, "max_rss_kib": 113852 },
+    { "elapsed_ms": 554.6, "cpu_us": 513825, "max_rss_kib": 113236 },
+    { "elapsed_ms": 555.0, "cpu_us": 496900, "max_rss_kib": 113496 },
+    { "elapsed_ms": 511.9, "cpu_us": 465088, "max_rss_kib": 115920 }
+  ],
+  "polling": { "interval_ms": 5000, "snapshot_count": 4, "detection_ms": [2997.4, 2956.1, 3006.0], "snapshot_cpu_us": 1780372, "snapshot_peak_rss_kib": 120140 },
+  "watch": { "ready_ms": 497.2, "signal_detection_ms": [206.8, 210.9, 195.9], "complete_snapshot_detection_ms": [691.5, 709.9, 672.1], "four_snapshot_cpu_us": 1702171, "four_snapshot_peak_rss_kib": 120416, "disconnect_exit_code": 1, "reconnect_test_delay_ms": 250, "reconnect_ready_ms": 880.9, "reconnect_snapshot_ms": 1344.2, "idle_duration_ms": 15000, "idle_process_cpu_us": 452080, "idle_process_peak_rss_kib": 122304, "windows_wsl_working_set_bytes": 8343552, "windows_wsl_cpu_ms": 15.625, "idle_exit_code": 0 },
+  "shared_vm": { "vmmemwsl_before_bytes": 18007310336, "vmmemwsl_after_bytes": 18015682560, "attributable_to_poc": false },
+  "isolation_checks": { "unauthenticated_sse_http_status": 404, "wrong_profile_inbox_exit": 1, "stopped_broker_inbox_exit": 1, "stopped_broker_watch_exit": 1, "persisted_file_count_before_after": [23, 23], "persisted_tree_sha256_before_after": ["505ed98d7af2ec4c5ef95a614b412c3e319fe27bc9e6b62851a3645ca34fadd5", "505ed98d7af2ec4c5ef95a614b412c3e319fe27bc9e6b62851a3645ca34fadd5"] }
+}

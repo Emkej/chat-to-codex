@@ -1,0 +1,42 @@
+diff --git a/src/broker/server.ts b/src/broker/server.ts
+--- a/src/broker/server.ts
++++ b/src/broker/server.ts
+@@ -38,6 +38,7 @@ import { CommandRequestService } from "../command-requests/service.js";
+ import { CommandRequestStore } from "../command-requests/store.js";
+ import { createCommandRequestAdminRouter } from "./command-request-admin.js";
+ import { createInboxAdminRouter } from "./inbox-admin.js";
++import { pocEvents } from './poc-events.js';
+ 
+ export const CONNECTOR_DISPLAY_NAME = "Chat to Codex";
+ 
+@@ -232,6 +233,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
+   // ---- Admin API (loopback + admin token only; CLI/local tooling) -----------
+ 
+   const adminGuard = createAdminGuard(adminToken);
++  app.use('/admin/poc', pocEvents(adminGuard, () => commandRequests!, () => registry.list()[0]!.id));
+ 
+   app.post("/admin/pairing", adminGuard, (_req, res) => {
+     const session = pairing.create();
+diff --git a/src/cli/index.ts b/src/cli/index.ts
+--- a/src/cli/index.ts
++++ b/src/cli/index.ts
+@@ -45,6 +45,11 @@ import { registerWriteRequestCommands } from "./write-requests.js";
+ import { registerManagerCommand } from "./manager-command.js";
+ import { registerWorkspaceRemoveCommand } from "./workspace-remove.js";
+ import { registerInboxCommand } from "./inbox.js";
++import { registerPocWatch } from './poc-watch.js';
++if (process.env.C2C_POC_METRICS === '1') process.on('exit', () => {
++  const cpu = process.cpuUsage(), resource = process.resourceUsage();
++  process.stderr.write(JSON.stringify({ poc_metrics: true, pid: process.pid, cpu_us: cpu.user + cpu.system, max_rss_kib: resource.maxRSS }) + '\n');
++});
+ 
+ const program = new Command();
+ 
+@@ -185,6 +190,7 @@ registerWriteRequestCommands(program);
+ registerManagerCommand(program);
+ registerWorkspaceRemoveCommand(program);
+ registerInboxCommand(program);
++registerPocWatch(program);
+ 
+ // ---------------------------------------------------------------- serve (internal)
+ 

@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
+import { addInboxItem, commandInboxItem, emptyInboxPage, type InboxPage } from "../inbox/contract.js";
+import { WriteReadBudget } from "../write-requests/read-budget.js";
 import type { Workspace } from "../workspace/manager.js";
 import { signalLinuxProcessIdentity } from "../broker/process-identity.js";
 import { LifecycleMutex } from "../write-requests/lifecycle-mutex.js";
@@ -28,6 +30,10 @@ export class CommandRequestService {
   private requireReady(): void {
     if (!this.initialized) throw new CommandRequestError("INTERNAL_ERROR", "Command service is unavailable.");
   }
+  private requireWritable(): void {
+    this.requireReady();
+    if (this.closing) throw new CommandRequestError("COMMAND_BUSY", "Command service is closing.");
+  }
   async initialize(): Promise<void> {
     await this.mutex.run(async () => {
       for (const record of this.options.store.list()) {
@@ -41,7 +47,7 @@ export class CommandRequestService {
         } catch { termination = "unavailable"; }
         this.options.store.update({ ...record, status: "interrupted", resolvedAt: this.timestamp(), resolutionCode: "BROKER_RESTART", result: { ...emptyResult(true), termination } });
       }
-      this.prune();
+      await this.prune();
       this.initialized = true;
     });
   }
@@ -49,13 +55,21 @@ export class CommandRequestService {
     return record.status === "pending" && Date.parse(record.expiresAt) <= now
       ? { ...record, status: "expired", resolvedAt: record.expiresAt, resolutionCode: "COMMAND_REQUEST_EXPIRED" } : record;
   }
-  private prune(): void {
+  private async prune(): Promise<void> {
     const now = this.now();
-    for (const stored of this.options.store.list()) {
-      if (stored.id === this.active?.record.id) continue;
+    const changes: Array<{ id: string; expired?: CommandRecord }> = [];
+    const signal = new AbortController().signal;
+    // Validate the complete history before making any changes, as list() did.
+    await this.options.store.visitObserved(signal, () => {}, (stored) => {
+      if (stored.id === this.active?.record.id) return;
       const record = this.project(stored, now);
-      if (terminal(record) && Date.parse(record.resolvedAt!) + WINDOW_MS <= now) this.options.store.remove(record.id);
-      else if (stored.status !== record.status) this.options.store.update(record);
+      if (terminal(record) && Date.parse(record.resolvedAt!) + WINDOW_MS <= now) changes.push({ id: record.id });
+      else if (stored.status !== record.status) changes.push({ id: record.id, expired: record });
+    });
+    for (const [index, change] of changes.entries()) {
+      if (change.expired) this.options.store.update(change.expired);
+      else this.options.store.remove(change.id);
+      if (index + 1 < changes.length) await new Promise<void>((resolve) => setImmediate(resolve));
     }
   }
   private load(id: string, now: number): CommandRecord {
@@ -83,6 +97,31 @@ export class CommandRequestService {
     return this.options.store.list().map((r) => this.project(r, now)).filter((r) => r.status === "pending" &&
       (!target || (r.workspaceId === target.workspaceId && r.worktreeId === target.worktreeId)));
   }
+  async observeInbox(options: { signal?: AbortSignal; timeoutMs?: number; at?: number } = {}): Promise<InboxPage> {
+    this.requireReady();
+    const budget = new WriteReadBudget(options.signal, options.timeoutMs);
+    const page = emptyInboxPage(), now = options.at ?? this.now();
+    try {
+      await this.options.store.visitObserved(budget.signal, () => budget.check(), (record) => {
+        if (record.status === 'pending' && Date.parse(record.expiresAt) > now) addInboxItem(page, commandInboxItem(record));
+      });
+      budget.check();
+      return page;
+    } finally { budget.close(); }
+  }
+  async observeRequest(id: string, options: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<CommandRecord> {
+    this.requireReady();
+    const budget = new WriteReadBudget(options.signal, options.timeoutMs);
+    try {
+      const pinned = this.blocked && this.active?.record.id === id ? this.active.record : undefined;
+      const stored = pinned ?? await this.options.store.getObserved(id, budget.signal, () => budget.check());
+      if (!stored) throw new CommandRequestError('COMMAND_REQUEST_NOT_FOUND', 'Command request was not found.');
+      const record = this.project(stored, this.now());
+      if (terminal(record) && Date.parse(record.resolvedAt!) + WINDOW_MS <= this.now()) throw new CommandRequestError('COMMAND_RESULT_UNAVAILABLE', 'Command result is no longer available.');
+      budget.check();
+      return record;
+    } finally { budget.close(); }
+  }
   private cwd(workspaceId: string, worktreeId: string | undefined, cwd: string): { abs: string; rel: string } {
     let target: CommandTarget;
     try { target = this.options.resolveTarget(workspaceId, worktreeId); }
@@ -103,8 +142,8 @@ export class CommandRequestService {
     }
   }
   async create(input: { workspaceId: string; worktreeId?: string; argv: string[]; cwd?: string; reason: string }): Promise<CommandRecord> {
-    return this.mutex.run(() => {
-      this.requireReady(); this.prune();
+    return this.mutex.run(async () => {
+      this.requireWritable(); await this.prune();
       const cwd = input.cwd ?? ".";
       validateInput(input.argv, cwd, input.reason);
       const resolved = this.cwd(input.workspaceId, input.worktreeId, cwd);
@@ -126,16 +165,16 @@ export class CommandRequestService {
     return record;
   }
   async reject(id: string): Promise<CommandRecord> {
-    return this.mutex.run(() => {
-      this.requireReady(); this.prune();
+    return this.mutex.run(async () => {
+      this.requireWritable(); await this.prune();
       const record: CommandRecord = { ...this.pending(id), status: "rejected", resolvedAt: this.timestamp() };
-      this.options.store.update(record); this.prune();
+      this.options.store.update(record); await this.prune();
       return record;
     });
   }
   async approve(id: string): Promise<CommandRecord> {
     return this.mutex.run(async () => {
-      this.requireReady(); this.prune();
+      this.requireWritable(); await this.prune();
       const pending = this.pending(id);
       if (this.active || this.blocked || this.closing) throw new CommandRequestError("COMMAND_BUSY", "Command execution is busy or requires broker recovery.");
       const cwd = this.cwd(pending.workspaceId, pending.worktreeId, pending.cwd);
@@ -147,7 +186,7 @@ export class CommandRequestService {
       const spawned = await run.started;
       if (!spawned) {
         const outcome = await run.done;
-        this.resolve(record, outcome);
+        await this.resolve(record, outcome);
         const receipt = this.get(id);
         if (receipt.status === "running") throw new CommandRequestError("INTERNAL_ERROR", "Command terminal state could not be persisted.");
         return receipt;
@@ -158,18 +197,19 @@ export class CommandRequestService {
       return structuredClone(record);
     });
   }
-  private resolve(record: CommandRecord, outcome: RunnerOutcome): void {
+  private async resolve(record: CommandRecord, outcome: RunnerOutcome): Promise<void> {
     // The pre-spawn path can persist synchronously before the queued completion runs.
     if (this.active?.record.id !== record.id) return;
     try {
       this.options.store.update({ ...record, ...outcome, resolvedAt: this.timestamp() });
       this.active = undefined;
-      this.prune();
+      await this.prune();
     } catch { this.blocked = true; /* Durable running stays non-retryable. */ }
   }
   async close(): Promise<void> {
     this.closing = true;
     const active = this.active;
     if (active) { await active.run.interrupt("BROKER_SHUTDOWN"); await active.settled; }
+    await this.mutex.run(() => {});
   }
 }
