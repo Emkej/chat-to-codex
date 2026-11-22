@@ -18,6 +18,15 @@ are available only with the configured private forward and writer service; the
 production broker uses the reviewed private route. Web command actions are not
 supported. See [the operator and gate notes](web-manager.md).
 
+The CHANGE-018 implementation adds optional Chrome push through the private
+manager; it passed a temporary Android integration smoke but is not currently
+deployed in production. Push
+registration is bound to the existing web session, limited to validated FCM
+endpoints and stored with owner-only permissions. Notifications contain no
+request data or actions. An outbound push service can learn that the broker
+sent a notification, and a notification is neither proof that a request remains
+pending nor authority to act. The worker does not cache or fetch Inbox data.
+
 ```
 OAuth authorization  →  C2C installation (one Claude connector)
 Local capability     →  workspace / Codex session

@@ -182,6 +182,8 @@ describe("broker web listener lifecycle", () => {
     try {
       expect((await fetch(`${broker.localBaseUrl()}/session`)).status).toBe(404);
       expect((await fetch(`${broker.localBaseUrl()}/session/pair`, { method: "POST" })).status).toBe(404);
+      expect((await fetch(`${broker.localBaseUrl()}/push/subscribe`, { method: "POST" })).status).toBe(404);
+      expect((await fetch(`${broker.localBaseUrl()}/sw.js`)).status).toBe(404);
       expect((await fetch(`${broker.localBaseUrl()}/patch/wr_000000000000000000000000/approve`, { method: "POST" })).status).toBe(404);
       expect((await fetch(`${broker.localBaseUrl()}/admin/web-manager/pairing`, { method: "POST" })).status).toBe(404);
       const paired = await fetch(`${broker.localBaseUrl()}/admin/web-manager/pairing`, {

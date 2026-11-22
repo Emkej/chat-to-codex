@@ -66,6 +66,32 @@ restarting the broker; the browser does not start or recover it.
 The manager provides a same-origin web app manifest and icons for installation
 from a supported browser on the private HTTPS origin. Installation and standalone
 launch depend on the browser and device; the manager also works as a normal web
-page. No service worker or offline request storage is provided. The owner
+page. The notification-only service worker has no offline request storage. The owner
 confirmed installation, standalone launch and the intended icon in Android
 Chrome; see the [rollout record](verification/artifacts/change-017/production-rollout.md).
+
+## Optional mobile notifications
+
+The CHANGE-018 implementation passed a temporary Android integration smoke but
+is not currently deployed in the production installation. Once deployed, use
+**Notifications: Off** in the authenticated manager to opt in. The browser asks
+for notification permission only after that action. A blocked state requires
+changing the browser or Android notification settings. The control reconciles
+the browser subscription with the current paired session; after re-pairing,
+tap it to register again if prompted. Use the control to disable notifications;
+logout, session expiry and `c2c web revoke-all` also prevent delivery for revoked
+sessions. At most five subscriptions can be active.
+
+Messages contain only a generic new-request notice. Tapping one opens the
+Inbox; it does not approve or reject anything. Push uses outbound HTTPS to
+Chrome's FCM service and is best effort: the broker must already be running,
+and delivery or display is not guaranteed. The notification can arrive while
+Headscale is disconnected, but opening the private Inbox still requires its
+private network route and an authenticated session. Push does not start the
+broker or restore the SSH forward.
+
+The broker stores VAPID keys and subscription metadata in the owner-only
+`web-manager/push.json` under its existing state directory. Include this file
+in protected backups when preserving subscriptions; do not publish it or share
+its contents. Deliberate key replacement invalidates prior subscriptions, so
+users must opt in again. Do not edit the file while the broker is running.

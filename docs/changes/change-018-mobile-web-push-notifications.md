@@ -1,6 +1,6 @@
 # CHANGE-018: Mobile Web Push Notifications
 
-- **Status:** In progress — S0, S1 and S2 complete; S3 planned
+- **Status:** Implementation verified — local closeout pending
 - **Date:** 2026-11-22
 - **Repository:** `chat-to-codex` — existing private Web Manager and broker
 - **Related:** CHANGE-014 (desktop inbox/events), CHANGE-015 (private mobile manager), CHANGE-017 (installed mobile PWA), SPEC-002 (patch approvals), SPEC-004 (remote command restriction)
@@ -91,4 +91,4 @@ Primary references:
 - [web.dev — Push notifications overview](https://web.dev/articles/push-notifications-overview)
 - [web.dev — Web Push protocol](https://web.dev/articles/push-notifications-web-push-protocol)
 
-**Delivery state:** S0, S1, S2 and R1 completed locally on 2026-11-22; S3 remains planned. See [Android POC](../verification/artifacts/change-018/android-poc.md), [S1 validation](../verification/artifacts/change-018/s1-validation.md), [S2 validation](../verification/artifacts/change-018/s2-validation.md) and [R1 validation](../verification/artifacts/change-018/r1-validation.md). No production push implementation is deployed; the complete integration still requires Android smoke verification.
+**Delivery state:** S0, S1, S2, R1 and S3 were verified on 2026-11-22. See [Android POC](../verification/artifacts/change-018/android-poc.md), [S1 validation](../verification/artifacts/change-018/s1-validation.md), [S2 validation](../verification/artifacts/change-018/s2-validation.md), [R1 validation](../verification/artifacts/change-018/r1-validation.md) and [Android integration smoke](../verification/artifacts/change-018/s3-android-smoke.md). The candidate was tested temporarily and the previous production app restored; production push is not currently deployed. Local documentation and Git closeout remain.
