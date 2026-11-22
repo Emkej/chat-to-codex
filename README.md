@@ -250,6 +250,17 @@ include command output. Failed or incomplete reads exit nonzero and return
 snapshots. The normal profile-selection rules apply, including `c2ct`'s isolated
 test profile. A broker predating this command must be updated separately.
 
+`c2c inbox --history --json` reads the first 10 local history records, newest
+first, from the already running, identity-verified broker. Add `--kind patch` or
+`--kind command`, `--workspace <id>`, and/or `--failures` to filter before
+pagination; use `--limit <1-100>` and the returned `next_cursor` with `--cursor`
+for older results. Summaries contain no patch or command output. For a selected
+record use `--history --id <id> --diff` for a retained patch or `--output` for
+the separate retained command tails. Historical detail is local admin only.
+Records are eligible for 30 days from resolution; physical cleanup is lazy and
+may occur later. Older patch bodies and discarded output prefixes cannot be
+recovered. Public MCP command results remain available for 60 minutes only.
+
 For an explicit request ID, `c2c approve <id> --existing-broker --json` and
 `c2c reject <id> --existing-broker --json` verify and use only the selected
 running broker. They do not start or recover it. Without `--existing-broker`,

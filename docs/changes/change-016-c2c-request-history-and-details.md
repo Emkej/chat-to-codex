@@ -80,7 +80,7 @@ A 30-day collection makes full scans potentially heavier. Use incremental file v
 2. **S2 — CLI and native bridge — Completed:** installation-verified bounded history/detail reads, new fixed IPC operations, explicit output/diff opt-ins, no broker auto-start. [Verification](../verification/artifacts/change-016/s2-validation.md).
 3. **S3 — Windows UX — Completed:** the accepted Compact/Familiar-color layout with one Inbox + History list, shared filters plus Failures, Show more, selection, read-only patch/command detail, Copy context for agent, full-output/diff copy, resizable divider, focused-list keyboard navigation, in-output find/truncation and watch-triggered refresh. [Verification](../verification/artifacts/change-016/s3-validation.md).
 4. **S4a — Patch startup and maintenance repair — Completed:** initialize lazy cleanup at broker startup and avoid materializing retained patch bodies during cleanup and ordinary receipt listing. [Verification](../verification/artifacts/change-016/s4a-validation.md).
-5. **S4 — Docs and smoke — In progress:** align SPEC-002 and describe SPEC-004's unchanged public window; update READMEs, architecture/security and CHANGE-014/015 cross-references; run one native Windows/WSL workflow smoke.
+5. **S4 — Docs and smoke — Completed:** align the canonical documentation and verify the installed Windows/WSL patch workflow. [Verification](../verification/artifacts/change-016/s4-validation.md).
 
 Implementation and local commits on `main` are authorized. Installation, deployment, and pushing require separate authorization.
 

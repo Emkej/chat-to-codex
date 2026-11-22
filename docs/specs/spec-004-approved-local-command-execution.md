@@ -349,16 +349,17 @@ Use a dedicated broker-owned store under `<state-dir>/command-requests/` with ow
 Read availability and expiry:
 
 ```text
-pending TTL:                 60 minutes
-terminal read availability:  60 minutes after terminal resolution
-running:                     until reconciled terminally
+pending TTL:                         60 minutes
+ordinary local / remote read window: 60 minutes after terminal resolution
+privileged local history eligibility: 30 days after terminal resolution
+running:                             until reconciled terminally
 ```
 
-Local and remote reads project pending expiry and return a terminal request as unavailable at or after its 60-minute availability cutoff, using one observation time. For projected pending expiry, the terminal time is the original expiry time; a later read or persisted expiry transition does not restart the availability window. Observational reads do not persist transitions or perform cleanup.
+Ordinary local and remote reads project pending expiry and return a terminal request as unavailable at or after its 60-minute availability cutoff. CHANGE-016 adds a separate privileged local-only history read eligible for 30 days; it reuses the retained output projection and does not widen the MCP window or its output limits. For projected pending expiry, the terminal time is the original expiry time; a later read or persisted expiry transition does not restart either window. Observational reads do not persist transitions or perform cleanup.
 
-Physical expiry/pruning runs during command-service startup, before command creation/approval/rejection, and after successful terminal persistence, under the command lifecycle mutex and existing installation writer lease. These operations persist pending expiry using its original expiry time and remove terminal records past the availability cutoff; running records are never pruned.
+Physical expiry/pruning runs during command-service startup, before command creation/approval/rejection, and after successful terminal persistence, under the command lifecycle mutex and existing installation writer lease. These operations persist pending expiry using its original expiry time and remove terminal records at the 30-day local-history cutoff; running records are never pruned.
 
-The 60-minute window is a read-availability limit, not a physical deletion deadline. Files, including potentially sensitive captured output, can remain on disk indefinitely while the broker is idle or stopped, until a named cleanup operation succeeds. V1 provides no maximum disk-residence guarantee and introduces no cleanup scheduler. Security documentation and local output guidance must state this distinction.
+Neither read window is a physical deletion deadline. Files, including potentially sensitive captured output, can remain on disk indefinitely while the broker is idle or stopped, until a named cleanup operation succeeds. There is no maximum disk-residence guarantee or cleanup scheduler.
 
 ## 13. Crash and restart
 
@@ -411,7 +412,7 @@ It remains loopback-only, admin-token protected, proxy-forwarded requests reject
 
 SPEC-004 protects primarily against remote execution without deliberate local approval.
 
-It also limits capability expansion through dedicated scope, immutable stored argv/cwd, local-only approval, explicit `cr_` id, fixed timeout, bounded output, no automatic retry, and a 60-minute terminal read-availability window. On-disk output cleanup is lazy and has no deletion deadline (§12).
+It also limits capability expansion through dedicated scope, immutable stored argv/cwd, local-only approval, explicit `cr_` id, fixed timeout, bounded output, no automatic retry, and a 60-minute ordinary/MCP terminal read window. Privileged local history is separately eligible for 30 days; on-disk cleanup is lazy and has no deletion deadline (§12).
 
 V1 does NOT provide filesystem/network/syscall sandboxing, container isolation, secret vault isolation, child-process allowlisting, write rollback, Git restrictions, or executable integrity pinning.
 
@@ -457,7 +458,7 @@ Legacy bridge discovery remains unchanged.
 | V10 | The 10-minute execution/capture deadline survives leader exit; interruption cleanup takes at most five further seconds and never waits indefinitely for close or perform PID/PGID-reuse-vulnerable group signaling. |
 | V11 | stdout/stderr retained tails are each at most 256 KiB; remote output defaults to 8192 bytes per stream (max 65536), with independent retained/response truncation and `output_incomplete` flags; pipes continue draining. |
 | V12 | Remote command output requires `workspace.command` and is potentially sensitive. |
-| V13 | Terminal requests become unavailable after 60 minutes; startup and named lifecycle mutations prune files lazily, with no maximum disk-residence guarantee. |
+| V13 | Ordinary and MCP terminal reads become unavailable after 60 minutes; privileged local history remains eligible for 30 days. Named lifecycle operations prune lazily, with no maximum disk-residence guarantee. |
 | V14 | Restart never returns stale running to pending; post-restart recovery may pidfd-signal only the verified surviving leader, then ends interrupted without unsafe process-group signaling. |
 | V15 | No sandbox, rollback, machine-snapshot, or descendant-containment claim. |
 | V16 | Local rendering of argv/reason/output cannot emit active terminal control sequences. |
@@ -485,7 +486,7 @@ The following checks must observe the design properties directly:
 
 1. A child exits before delayed stdout/stderr EOF: observe `running` and `COMMAND_BUSY` until close, then verify the terminal tails include all late bytes. A descendant retaining a pipe beyond the deadline, and a capture-error fixture, must each produce one interrupted receipt within the five-second cleanup budget, release local pipes/timers/buffer ownership and the running slot after persistence, and resist late-callback state regression. Assert no signal is sent after leader identity becomes absent. Test `output_incomplete` separately from size truncation; clocks/deadlines may be shortened in focused fixtures without exposing request-controlled timeouts.
 2. For both command tools, test omitted workspace with zero/one/multiple registrations, explicit unknown/revoked workspace, unavailable worktree, and cross-target ids. Change the registration set after creation and prove approval uses the stored target ids without selecting a new default.
-3. Observe terminal visibility just before and exactly at the 60-minute cutoff. Keep an idle broker running beyond it: reads must report unavailable while stored bytes remain unchanged. Verify startup and each named cleanup mutation subsequently remove aged files, never prune running records, and never extend an expired pending request's availability window.
+3. Observe ordinary and MCP terminal visibility just before and exactly at the 60-minute cutoff, and privileged local history visibility through its exact 30-day cutoff. Keep an idle broker running beyond either cutoff: reads must not mutate stored bytes. Verify startup and each named cleanup mutation remove records at the 30-day cutoff, never prune running records, and never extend an expired pending request's availability window.
 4. Review `skill/SKILL.md` and protocol guidance together with representative allowed, denied, and boundary flows: proposal alone starts nothing; only the user's explicit local id approval starts a command; old/default tokens cannot create/read command requests; explicit reauthorization enables the scope; an interrupted or incomplete receipt cannot be presented as a successful completed test. Preserve ordinary Codex execution/recovery ownership and the existing patch workflow.
 
 A disposable installed-broker smoke must prove:

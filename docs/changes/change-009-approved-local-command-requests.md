@@ -8,6 +8,8 @@
 - **Baseline:** `refs/heads/main` at `fb28ac79e7f03b1753167e0278fa4178aa1f6cb5` (verified at implementation start on 2026-10-08)
 - **Primary areas:** command-request service/store/runner, broker MCP surface, OAuth scopes/consent, local admin router, CLI dispatch, process recovery, tests and canonical docs
 
+**CHANGE-016 amendment:** The 60-minute ordinary/MCP result window remains unchanged. Explicit privileged local history is separately eligible for 30 days; lazy cleanup uses that 30-day cutoff.
+
 ## 1. Outcome
 
 Implement the first SPEC-004 slice:
@@ -224,7 +226,7 @@ No Manager review, shell-string API, interactive terminal, streaming output, rem
 | A17 | Command init failure fails closed without disabling unrelated reads. |
 | A18 | Docs and the existing skill align on the local-approval exception, reauthorization, receipt interpretation, and absence of sandbox/rollback guarantees. |
 | A19 | Both tools use SPEC-004's optional-workspace rule and stored concrete targets; zero/multiple omitted selections and invalid explicit targets fail closed. |
-| A20 | Terminal read availability ends at 60 minutes; named lifecycle operations prune files lazily, with no maximum disk-residence guarantee. |
+| A20 | Ordinary/MCP terminal read availability ends at 60 minutes; privileged local history is eligible for 30 days. Named lifecycle operations prune files lazily, with no maximum disk-residence guarantee. |
 | A21 | Process-group signaling uses a verified leader pidfd and runtime-supported process-group flag; otherwise safe leader-only/no-signal fallback, never check-then-`killpg`. |
 | A22 | Exact remote result/error fields and state-dependent requiredness match SPEC-004 §5.3, including non-zero exit as MCP success. |
 | A23 | OAuth command-only scope is not labeled read-only, and combined scopes remain accurately described. |

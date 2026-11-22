@@ -149,11 +149,16 @@ records `BROKER_RESTART`, and never retries. Descendants may survive; OS spawn
 and identity persistence have a residual crash window. A terminal persistence
 failure pins running visibility and blocks further approvals in that process.
 
-Command reads never persist expiry or prune. Pending approval and terminal
-read windows are each sixty minutes. Startup, before create/approve/reject and
-after successful terminal persistence perform lazy cleanup; idle/stopped brokers
-can retain files indefinitely. Command initialization failure omits this
-capability while keeping patch tools and unrelated reads available.
+Command reads never persist expiry or prune. Pending approval and ordinary/MCP
+terminal read windows are each sixty minutes; privileged local history has a
+separate 30-day eligibility window. The local admin history adapter scans both
+stores incrementally with one deadline, retains only a bounded metadata page,
+and does not hold the patch mutation mutex. Its selected detail explicitly opts
+in to original patch or retained command tails; watch messages remain body-free.
+Patch and command startup and lifecycle operations clean aged records lazily;
+idle/stopped brokers can retain files indefinitely. Command initialization
+failure omits this capability while keeping patch tools and unrelated reads
+available.
 
 SPEC-002 V1 write ownership is supported only on Linux/WSL, where the broker
 uses `flock`. Other platforms fail closed with `WRITE_OWNER_UNAVAILABLE`;

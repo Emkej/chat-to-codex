@@ -175,12 +175,17 @@ install, or the OS app-data convention), directories 0700, files 0600. Named
 tunnel metadata lives there too — never in the project. Only SHA-256 hashes of
 tokens are persisted.
 
-Command JSON lives in `command-requests/` with owner-only atomic records under
-the existing installation writer lease. Pending TTL and terminal read availability
-are sixty minutes each. Reads are observational; files are pruned lazily at
-startup, before create/approve/reject and after successful terminal persistence.
-The read cutoff is not a deletion deadline: sensitive output may remain on disk
-indefinitely while the broker is idle or stopped.
+Command and patch JSON live in owner-only atomic records under the existing
+installation writer lease. Pending TTL and ordinary/MCP command-result access
+are sixty minutes; explicitly privileged local history is eligible for 30 days
+from resolution. Original bounded manual patches and separate command output
+tails may contain secrets. History summaries, notifications, watch events,
+ordinary patch receipts, public MCP and the private mobile manager do not expose
+terminal bodies. Selected local detail requires the loopback admin boundary;
+returning a raw diff or command streams additionally requires explicit selection.
+Reads are observational; cleanup is lazy during
+startup and lifecycle operations. The cutoff is not a deletion deadline:
+sensitive data may remain on disk indefinitely while the broker is idle or stopped.
 
 **V1 limitation**: client registrations and token hashes are file-based rather
 than OS-keychain-based. Raw tokens are never written anywhere.

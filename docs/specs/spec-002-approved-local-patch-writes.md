@@ -9,6 +9,8 @@
 
 **CHANGE-015 amendment (2026-11-22):** In addition to local CLI/admin approval, an authenticated operator may explicitly approve or reject one reviewed patch through the private web manager after CHANGE-015's private HTTPS, ACL, session, origin-isolation and S1 security gates pass. This exception does not authorize MCP/OAuth clients or remote access to `/admin`, automatic or bulk approval, or any command approval. The broker's existing write service remains the sole authority for pending-state checks, serialization, revalidation, application and receipts. Until those gates pass, web patch actions must remain disabled.
 
+**CHANGE-016 amendment (2026-11-22):** Terminal local history is eligible for 30 days from resolution. An original bounded manual patch, when present, remains in the owner-only record and may be read only through explicit privileged local history detail; ordinary receipts, notifications, the mobile manager and remote MCP never expose terminal patch bodies. Older receipts without a body remain valid. Cleanup is lazy and is not a deletion deadline.
+
 ## 1. Summary
 
 C2C is currently read-only through MCP.
@@ -317,7 +319,7 @@ Manual-local pending requests expire after:
 Terminal receipts are retained for:
 
 ```text
-7 days
+30 days from resolution
 ```
 
 Cleanup is lazy during normal store operations. No scheduler is introduced.
@@ -942,7 +944,7 @@ Immediately before manual commit, while holding the write-lifecycle mutex:
    - every update target must still be within the source-size cap and hash to its stored `baseSha256` using bounded/streamed revalidation,
    - every create target must still be absent.
 
-Any approval-time target-resolution, path-security, file-type or content/absence revalidation failure means the prepared request is no longer valid for its original target. The request transitions to terminal `stale`, records the specific underlying domain code (for example `WRITE_SYMLINK_DENIED`, `WRITE_TARGET_NOT_FILE`, `WORKSPACE_UNAVAILABLE`, `WORKTREE_UNAVAILABLE` or `WRITE_STALE`), clears the raw patch, persists the receipt, and begins zero intentional writes.
+Any approval-time target-resolution, path-security, file-type or content/absence revalidation failure means the prepared request is no longer valid for its original target. The request transitions to terminal `stale`, records the specific underlying domain code (for example `WRITE_SYMLINK_DENIED`, `WRITE_TARGET_NOT_FILE`, `WORKSPACE_UNAVAILABLE`, `WORKTREE_UNAVAILABLE` or `WRITE_STALE`), persists the receipt, and begins zero intentional writes. An existing original patch remains in the owner-only record under CHANGE-016.
 
 A pure transient staging/commit I/O failure after all revalidation has passed is not `stale`; it follows the handled `failed`/rollback path in §14.
 
@@ -1036,7 +1038,7 @@ The implementation MUST test handled rollback with deterministic injected failur
 Terminal receipt persistence is part of successful completion:
 
 1. keep rollback material after workspace mutation,
-2. persist the terminal receipt with raw patch removed,
+2. persist the terminal receipt and any retained original patch in owner-only state,
 3. only after that persistence succeeds may C2C discard rollback material and report `applied`.
 
 If terminal `applied` receipt persistence fails after workspace mutation:
@@ -1134,7 +1136,7 @@ The exact persisted shape may be smaller.
 
 ### 15.3 Terminal receipt
 
-Terminal records retain only what is useful for audit/verification:
+Terminal records retain audit metadata and, when present, the original bounded patch for privileged local history:
 
 - id,
 - status,
@@ -1148,7 +1150,7 @@ Terminal records retain only what is useful for audit/verification:
 - created/resolved timestamps,
 - failure/stale code when applicable.
 
-Raw patch content MUST be removed before persisting the transition to **any** terminal status:
+For all terminal statuses, an existing original bounded manual patch remains in the owner-only record for local history eligibility:
 
 ```text
 applied
@@ -1158,9 +1160,9 @@ expired
 failed
 ```
 
-This is deterministic security/data-minimization behavior for every terminal record that is successfully persisted.
+Ordinary receipt projections and remote MCP MUST omit the patch. Only an explicit privileged local history detail may return it; legacy terminal records without it remain valid.
 
-If terminal persistence itself fails, no terminal transition has been durably recorded; follow §14.4. The prior durable manual record may therefore remain `pending` with its pending-only patch body until an explicit retry/rejection can be persisted. C2C MUST NOT describe such a record as terminal or successfully applied.
+If terminal persistence itself fails, no terminal transition has been durably recorded; follow §14.4. The prior durable manual record may therefore remain `pending` with its patch body until an explicit retry/rejection can be persisted. C2C MUST NOT describe such a record as terminal or successfully applied.
 
 ### 15.4 Host-confirmed receipt
 
@@ -1222,7 +1224,7 @@ Pending:
 Terminal:
 
 ```text
-7 days
+30 days from resolution
 ```
 
 ### 16.2 Lazy cleanup
@@ -1234,7 +1236,7 @@ Cleanup occurs during broker-owned operations such as:
 - get,
 - approve.
 
-If lazy cleanup transitions an expired pending request, it uses the same write-lifecycle serialization, clears raw patch content and persists terminal `expired` before returning it as non-pending.
+If lazy cleanup transitions an expired pending request, it uses the same write-lifecycle serialization and persists terminal `expired` with `resolvedAt` equal to the original expiry. If that timestamp is already at least 30 days old, cleanup removes the record instead. Physical removal is lazy; an idle or stopped broker provides no deletion deadline.
 
 No scheduler or background process is needed.
 
@@ -1618,7 +1620,7 @@ Rules:
 - 0 relevant pending requests → do not fall back to a global pending request; explain none exist for the current target and, if useful, show concise ids/targets of other pending requests,
 - exactly 1 relevant pending request → apply it immediately,
 - more than 1 relevant pending request → fail safely and show concise candidate ids,
-- stale/expired request → persist its terminal status, clear raw patch, and do not apply.
+- stale/expired request → persist its terminal status when eligible and do not apply.
 
 An explicit `c2c approve wr_...` selects that id directly rather than applying the cwd filter; normal local admin authorization and target re-resolution still apply.
 
@@ -1647,7 +1649,7 @@ c2c reject [request-id]
 
 Without an id, the same cwd-relevant one-pending ambiguity rule applies.
 
-Reject transitions the request under the broker write-lifecycle mutex and clears the raw patch before persisting terminal state.
+Reject transitions the request under the broker write-lifecycle mutex and retains the original patch only in the owner-only terminal record.
 
 ### 19.9 Manual compatibility fallback
 
@@ -1738,7 +1740,7 @@ Avoid building a generic query language.
 
 Local detail may include the raw pending patch because local approval UI may need to display it.
 
-Terminal detail MUST omit raw patch because terminal persistence has already cleared it.
+Ordinary terminal detail MUST omit raw patch. The explicit privileged local history detail may return a retained original patch; remote MCP remains body-free.
 
 ### 20.4 Approve
 
@@ -1761,7 +1763,7 @@ stage same-parent temps + retain rollback snapshots
     ↓
 per-target commit guards + apply / handled rollback
     ↓
-persist terminal receipt with raw patch cleared
+persist terminal receipt with any original patch retained in owner-only state
     ↓
 only then discard rollback material and report success
     ↓
@@ -1780,7 +1782,7 @@ A terminal-receipt persistence failure after workspace mutation follows §14.4. 
 
 ### 20.5 Reject
 
-Reject uses the same write-lifecycle serialization, records terminal `rejected`, clears raw patch content, and never mutates project files.
+Reject uses the same write-lifecycle serialization, records terminal `rejected`, retains the original patch only in owner-only state, and never mutates project files.
 
 ### 20.6 TUI reuse
 
@@ -2127,7 +2129,7 @@ or manage a local manual request.
 19. No shell is introduced.
 20. No Git write command is introduced.
 21. Local pending patch record files are `0600`.
-22. Raw pending patch content is removed before every successfully persisted terminal record.
+22. Terminal raw patches are confined to owner-only records and explicit privileged local history detail; ordinary and remote receipts omit them.
 23. Write-request JSON replacement is atomic temp+rename within the state directory.
 24. Terminal `applied` is not reported until its receipt is durably persisted; persistence failure follows §14.4.
 25. MCP errors do not expose absolute paths.
@@ -2416,7 +2418,7 @@ Cover:
 7. target becomes directory/non-regular after proposal → request terminal stale with the specific target-type code and zero intentional writes,
 8. parent path changes through a symlink after proposal → request terminal stale,
 9. workspace/worktree becomes unavailable after proposal → request terminal stale with underlying resolution code,
-10. stale/expired transitions persist before error return and raw patch is absent afterward.
+10. stale/expired transitions persist before error return while eligible; raw patches remain confined to owner-only history.
 
 ### 29.4 Application/rollback
 
@@ -2447,8 +2449,8 @@ Cover:
 2. persisted record replacement uses same-directory temp + atomic rename/replace,
 3. readers never observe partial JSON during a deterministic write/read race,
 4. 60-minute pending expiry,
-5. 7-day terminal cleanup,
-6. raw patch removed on every terminal status,
+5. 30-day terminal cleanup,
+6. original patch retained in owner-only terminal records with legacy body-free compatibility,
 7. unknown id,
 8. terminal request cannot be approved again,
 9. two identical accepted proposals create two fresh pending ids in V1.
@@ -2467,7 +2469,7 @@ Cover:
 8. stale maps to 409 and is persisted terminal before response,
 9. expired maps to 409 and is persisted terminal before response,
 10. `WRITE_REQUEST_NOT_PENDING` maps to 409,
-11. raw patch unavailable after every terminal resolution,
+11. ordinary terminal detail omits the raw patch; explicit local history can read a retained body,
 12. legacy `src/bridge/server.ts` exposes no write-request admin routes,
 13. transport-level oversized patch bodies return `PATCH_TOO_LARGE` / 413 rather than a framework-specific error.
 
@@ -2717,7 +2719,7 @@ including:
 - ownership-aware handled rollback,
 - terminal-receipt persistence rollback semantics,
 - atomic request-record persistence,
-- terminal receipt scrubbing.
+- terminal receipt projection and owner-only history retention.
 
 ### Phase 2 — local admin + approval lifecycle
 
@@ -2828,8 +2830,8 @@ SPEC-002 is conformant when all applicable criteria below are true.
 35. Multiple relevant pending requests require explicit selection.
 36. `c2c pending --diff` supports local inspection before approval.
 37. Manual clipboard/file/stdin import ships only when Probe B is blocked and uses the same broker/write domain.
-38. Pending requests expire after 60 minutes; terminal history is retained for 7 days.
-39. Raw patch content is removed before every successfully persisted terminal record.
+38. Pending requests expire after 60 minutes; local terminal history is eligible for 30 days from resolution, with lazy physical cleanup.
+39. Original patch content is retained in owner-only terminal records when present and is excluded from ordinary and remote receipts.
 40. CLI business logic remains delegated through the broker admin API/write domain.
 41. CLI write-request commands expose stable `--json` output for agent use.
 

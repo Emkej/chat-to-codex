@@ -7,6 +7,8 @@
 - **Authority:** Existing broker-owned request services and admin security boundary; SPEC-002 and SPEC-004 remain authoritative until explicitly amended
 - **Related:** CHANGE-014 shared inbox and Windows notifications (integrated in `main`)
 
+**CHANGE-016 boundary:** Desktop-only local history does not add history, terminal patch-body or command-output endpoints to this private mobile manager.
+
 ## 1. Problem and outcome
 
 C2C pending patch and command requests can already be reviewed and approved locally through `c2c`/`c2ct` and the WSL Manager. The Windows GUI provides a separate local notification surface, but does not solve approval from a phone away from the workstation.
