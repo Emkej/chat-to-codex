@@ -1,6 +1,6 @@
 # CHANGE-018: Mobile Web Push Notifications
 
-- **Status:** Draft — awaiting plan review; implementation not authorized
+- **Status:** In progress — S0 verified; S1 planned
 - **Date:** 2026-11-22
 - **Repository:** `chat-to-codex` — existing private Web Manager and broker
 - **Related:** CHANGE-014 (desktop inbox/events), CHANGE-015 (private mobile manager), CHANGE-017 (installed mobile PWA), SPEC-002 (patch approvals), SPEC-004 (remote command restriction)
@@ -89,4 +89,4 @@ Primary references:
 - [web.dev — Push notifications overview](https://web.dev/articles/push-notifications-overview)
 - [web.dev — Web Push protocol](https://web.dev/articles/push-notifications-web-push-protocol)
 
-**Delivery state:** Plan only. No implementation or tests have been run for CHANGE-018.
+**Delivery state:** S0 completed on 2026-11-22; S1, S2 and S3 remain planned. See [Android POC](../verification/artifacts/change-018/android-poc.md). No production push implementation is deployed.
