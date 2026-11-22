@@ -153,6 +153,23 @@ export class WriteRequestStore {
     });
   }
 
+  /** Sequential traversal for lifecycle maintenance without retaining patch bodies. */
+  visit(visit: (record: WriteRequestRecord) => void): void {
+    let directory: fs.Dir | undefined;
+    try {
+      directory = fs.opendirSync(this.directory);
+      for (;;) {
+        const entry = directory.readSync();
+        if (!entry) break;
+        if (!entry.name.endsWith('.json')) continue;
+        const record = this.get(entry.name.slice(0, -5));
+        if (!record) throw storageError(new Error('Write-request record disappeared while visiting.'));
+        visit(record);
+      }
+    } catch (error) { throw storageError(error); }
+    finally { directory?.closeSync(); }
+  }
+
   update(record: WriteRequestRecord): void {
     const file = this.filePath(record.id);
     if (!fs.existsSync(file)) throw new WriteRequestError("WRITE_REQUEST_NOT_FOUND", "Write request was not found.");

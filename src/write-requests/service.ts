@@ -128,6 +128,11 @@ export class WriteRequestService {
     this.applyHooks = options.applyHooks;
   }
 
+  /** Reconcile expired requests and prune aged receipts before the broker serves reads. */
+  async initialize(): Promise<void> {
+    await this.mutex.run(() => this.expireAndPruneLocked());
+  }
+
   async createManualRequest(input: { workspaceId: string; worktreeId?: string; patch: string }): Promise<WriteRequestReceipt> {
     const target = await this.resolve(input.workspaceId, input.worktreeId);
     const prepared = preparePatch(target.workspace, input.patch, this.protectedRoots);
@@ -259,17 +264,18 @@ export class WriteRequestService {
     return this.mutex.run(async () => {
       if (!this.blockedByRollback) this.expireAndPruneLocked();
       const limit = Math.min(100, Math.max(1, Math.floor(options.limit ?? 50)));
-      return this.store.list()
-        .filter((record) => options.workspaceId === undefined || record.workspaceId === options.workspaceId)
-        .filter((record) => options.worktreeId === undefined || record.worktreeId === (options.worktreeId ?? undefined))
-        .filter((record) => options.status === undefined || record.status === options.status)
-        .sort(
-          (a, b) =>
-            Date.parse(b.resolvedAt ?? b.createdAt) - Date.parse(a.resolvedAt ?? a.createdAt) ||
-            a.id.localeCompare(b.id)
-        )
-        .slice(0, limit)
-        .map(toReceipt);
+      const receipts: WriteRequestReceipt[] = [];
+      this.store.visit(record => {
+        if ((options.workspaceId !== undefined && record.workspaceId !== options.workspaceId) ||
+          (options.worktreeId !== undefined && record.worktreeId !== (options.worktreeId ?? undefined)) ||
+          (options.status !== undefined && record.status !== options.status)) return;
+        const receipt = toReceipt(record);
+        const index = receipts.findIndex(entry => Date.parse(entry.resolvedAt ?? entry.createdAt) < Date.parse(receipt.resolvedAt ?? receipt.createdAt) ||
+          (Date.parse(entry.resolvedAt ?? entry.createdAt) === Date.parse(receipt.resolvedAt ?? receipt.createdAt) && entry.id.localeCompare(receipt.id) > 0));
+        if (index < 0) { if (receipts.length < limit) receipts.push(receipt); }
+        else { if (receipts.length === limit) receipts.pop(); receipts.splice(index, 0, receipt); }
+      });
+      return receipts;
     });
   }
 
@@ -394,7 +400,13 @@ export class WriteRequestService {
     const now = this.now();
     const nowIso = new Date(now).toISOString();
     const cutoff = new Date(now - HISTORY_RETENTION_MS).toISOString();
-    for (const record of this.store.list()) {
+    const candidates: string[] = [];
+    this.store.visit(record => {
+      if (terminalExpired(record, nowIso) || terminalReceiptPastRetention(record, cutoff)) candidates.push(record.id);
+    });
+    for (const id of candidates) {
+      const record = this.store.get(id);
+      if (!record) throw new WriteRequestError('WRITE_RECEIPT_PERSIST_FAILED', 'Write-request record disappeared during cleanup.');
       if (terminalExpired(record, nowIso)) {
         const expired = terminalRecord(record, "expired", record.expiresAt!, "WRITE_REQUEST_EXPIRED");
         if (terminalReceiptPastRetention(expired, cutoff)) this.store.remove(record.id);

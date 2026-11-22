@@ -421,6 +421,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
         },
         protectedRoots: [stateDir, getC2cHome()],
       });
+      await lifecycle.initialize();
       writeRequests = lifecycle;
       app.use("/admin/write-requests", createWriteRequestAdminRouter(lifecycle, adminGuard));
       try {

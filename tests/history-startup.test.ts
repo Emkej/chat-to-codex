@@ -1,0 +1,37 @@
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { startBroker } from '../src/broker/server.js';
+import { WriteRequestStore, terminalRecord } from '../src/write-requests/store.js';
+import { makeTmpDir, cleanup } from './helpers.js';
+
+describe('patch history startup cleanup', () => {
+  it('does not materialize near-cap patch bodies when starting or listing receipts', async () => {
+    const state = makeTmpDir('history-startup-large'), store = new WriteRequestStore(state), now = new Date().toISOString();
+    for (let n = 0; n < 40; n++) store.create({id: `wr_${n.toString(16).padStart(24, '0')}`, kind: 'patch', status: 'rejected', workspaceId: 'ws', approvalMode: 'manual-local', files: [], preconditions: [], patch: 'x'.repeat(1024 * 1024), createdAt: now, resolvedAt: now});
+    const list = vi.spyOn(WriteRequestStore.prototype, 'list').mockImplementation(() => { throw Error('Whole-store materialization is forbidden'); });
+    let broker: Awaited<ReturnType<typeof startBroker>> | undefined;
+    try {
+      broker = await startBroker({stateDir: state, port: 0, persistRuntime: false, authStoreFile: path.join(state, 'auth.json')});
+      const page = await broker.writeRequests!.listRequests({limit: 10});
+      expect(page).toHaveLength(10); expect(page.every(record => !('patch' in record))).toBe(true);
+      expect(list).not.toHaveBeenCalled();
+    } finally { list.mockRestore(); await broker?.close(); cleanup(state); }
+  });
+  it('prunes aged terminal and projected-expired records while preserving eligible expiry and its original time', async () => {
+    const state = makeTmpDir('history-startup'), store = new WriteRequestStore(state), now = Date.now();
+    const iso = (offset: number) => new Date(now + offset).toISOString();
+    const id = (n: number) => `wr_${n.toString(16).padStart(24, '0')}`;
+    const pending = (n: number, expiresAt: string) => ({id: id(n), kind: 'patch' as const, status: 'pending' as const, workspaceId: 'ws', approvalMode: 'manual-local' as const, files: [], preconditions: [], patch: 'original', createdAt: iso(-40 * 86400000), expiresAt});
+    const recentExpiry = iso(-3600000);
+    store.create(pending(1, iso(-31 * 86400000)));
+    store.create(pending(2, recentExpiry));
+    store.create(terminalRecord(pending(3, iso(3600000)), 'rejected', iso(-31 * 86400000)));
+    store.create(terminalRecord(pending(4, iso(3600000)), 'rejected', iso(-29 * 86400000)));
+    const broker = await startBroker({stateDir: state, port: 0, persistRuntime: false, authStoreFile: path.join(state, 'auth.json')});
+    try {
+      expect(store.get(id(1))).toBeNull(); expect(store.get(id(3))).toBeNull();
+      expect(store.get(id(2))).toMatchObject({status: 'expired', resolvedAt: recentExpiry, patch: 'original'});
+      expect(store.get(id(4))).toMatchObject({status: 'rejected', patch: 'original'});
+    } finally { await broker.close(); cleanup(state); }
+  });
+});
