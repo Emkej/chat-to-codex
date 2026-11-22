@@ -1,9 +1,9 @@
 import { escapeTerminalText } from "../terminal/escape.js";
 
 export const html = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>C2C Web Manager</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
-<body><main><header><h1>C2C Web Manager</h1><button id="logout" hidden>Log out</button></header>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#101419">
+<title>C2C Web Manager</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" type="image/png" href="/icon-192.png"><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body><main><header><h1><img src="/icon-192.png" alt="" width="32" height="32"> C2C Web Manager</h1><button id="logout" hidden>Log out</button></header>
 <section id="pair" hidden><h2>Connect this browser</h2><p>Enter the one-time code issued locally on your workstation.</p>
 <form id="pair-form"><label for="code">Pairing code</label><input id="code" required autocomplete="off" maxlength="32"><button>Connect</button></form></section>
 <section id="manager" hidden><section id="inbox"><div class="row"><h2>Inbox</h2><button id="refresh">Refresh</button></div><label for="kind-filter">Request type</label><select id="kind-filter"><option value="all">All</option><option value="patch">Patches</option><option value="command">Commands</option></select>
@@ -12,7 +12,7 @@ export const html = `<!doctype html>
 
 export const css = `:root{font-family:system-ui,sans-serif;color:#edf0f3;background:#101419;color-scheme:dark}*{box-sizing:border-box}body{margin:0}main{max-width:900px;margin:auto;padding:1rem 1rem calc(1rem + env(safe-area-inset-bottom))}header,.row{display:flex;align-items:center;justify-content:space-between;gap:1rem}h1{font-size:1.2rem}h2{font-size:1.15rem}section{margin:1rem 0}button,input,select{font:inherit;min-height:44px;padding:.65rem;border-radius:.6rem;border:1px solid #46505b}button{background:#334437;color:#edf4e7;cursor:pointer}button:disabled{background:#303b34;color:#a5b2aa;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #b7db94;outline-offset:2px}input,select{max-width:100%;background:#1c222b}label{display:block;margin-bottom:.4rem}ul{padding:0;list-style:none}li{margin:.6rem 0}li button{width:100%;text-align:left;background:#171c23;color:#edf0f3;overflow-wrap:anywhere;white-space:pre-line;line-height:1.6}pre{background:#10151b;border:1px solid #38414b;border-radius:.4rem;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto}#detail{overflow-wrap:anywhere}#detail button{margin:.25rem}#detail-page>.row{position:sticky;top:0;background:#101419;padding:.5rem 0;z-index:1}main:has(#detail-page:not([hidden]))>header{display:none}#error{color:#f0aa9b;overflow-wrap:anywhere}[hidden]{display:none!important}`;
 
-export const cardCss = `.badge,.card-summary,.card-meta,.card-action{display:block}.badge{display:inline-block;color:#b7db94;background:#273a2d;border-radius:.3rem;padding:.2rem .5rem;font-size:.7rem;letter-spacing:.05em}.card-summary{font-weight:700;margin-top:.6rem}.card-meta{color:#aab5c1;font-size:.8rem;margin-top:.3rem}.card-action{color:#b7db94;font-weight:700;margin-top:.8rem}.quick-reject{margin-top:.35rem;text-align:center;background:#332729;color:#f0aa9b;border-color:#604044}`;
+export const cardCss = `header h1{display:flex;align-items:center;gap:.4rem}.badge,.card-summary,.card-meta,.card-action{display:block}.badge{display:inline-block;color:#b7db94;background:#273a2d;border-radius:.3rem;padding:.2rem .5rem;font-size:.7rem;letter-spacing:.05em}.card-summary{font-weight:700;margin-top:.6rem}.card-meta{color:#aab5c1;font-size:.8rem;margin-top:.3rem}.card-action{color:#b7db94;font-weight:700;margin-top:.8rem}.quick-reject{margin-top:.35rem;text-align:center;background:#332729;color:#f0aa9b;border-color:#604044}`;
 
 export const javascript = `"use strict";
 const escapeTerminalText = ${escapeTerminalText.toString()};

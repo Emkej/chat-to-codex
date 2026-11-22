@@ -2,6 +2,7 @@ import express from "express";
 import { SESSION_TTL_MS, type WebSessions } from "./sessions.js";
 import type { WebObservation } from "./observation.js";
 import { html, css, cardCss, javascript } from "./assets.js";
+import { icon192, icon512 } from "./pwa-assets.js";
 import type { WebPatchActions } from "./actions.js";
 
 const COOKIE = "c2c_web_session";
@@ -23,7 +24,7 @@ export function createWebManagerApp(origin: string, sessions: WebSessions, obser
   app.use((req, res, next) => {
     res.set("Cache-Control", "no-store");
     res.set("X-Content-Type-Options", "nosniff");
-    res.set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    res.set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     if (Date.now() - windowStart >= 60_000) { windowStart = Date.now(); hits = 0; }
     if (++hits > 240) { res.status(429).end(); return; }
     if (req.get("host") !== url.host || (req.get("origin") && req.get("origin") !== origin) ||
@@ -40,6 +41,9 @@ export function createWebManagerApp(origin: string, sessions: WebSessions, obser
   app.get("/", (_req, res) => { res.type("html").send(html); });
   app.get("/style.css", (_req, res) => { res.type("css").send(css + cardCss); });
   app.get("/app.js", (_req, res) => { res.type("js").send(javascript); });
+  app.get("/manifest.webmanifest", (_req, res) => { res.type("application/manifest+json").send({ name: "C2C Manager", short_name: "C2C", id: "/", start_url: "/", scope: "/", display: "standalone", background_color: "#101419", theme_color: "#101419", icons: [{ src: "/icon-192.png", sizes: "192x192", type: "image/png" }, { src: "/icon-512.png", sizes: "512x512", type: "image/png" }] }); });
+  app.get("/icon-192.png", (_req, res) => { res.type("png").send(icon192); });
+  app.get("/icon-512.png", (_req, res) => { res.type("png").send(icon512); });
   app.use(express.json({ limit: "1kb", strict: true }));
   const token = (header: string | undefined): string => {
     const entries = (header ?? "").split(";").map((part) => part.trim().split("="));

@@ -22,12 +22,13 @@ afterAll(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 const call = (route: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) =>
-  new Promise<{ status: number; headers: { get(name: string): string | null } }>((resolve, reject) => {
+  new Promise<{ status: number; body: Buffer; headers: { get(name: string): string | null } }>((resolve, reject) => {
     const request = http.request(base + route, {
       method: init.method ?? "GET", headers: { host: "manager.example.test", ...init.headers },
     }, (response) => {
-      response.resume();
-      response.on("end", () => resolve({ status: response.statusCode!, headers: {
+      const chunks: Buffer[] = [];
+      response.on("data", chunk => chunks.push(Buffer.from(chunk)));
+      response.on("end", () => resolve({ status: response.statusCode!, body: Buffer.concat(chunks), headers: {
         get: (name) => { const value = response.headers[name.toLowerCase()]; return Array.isArray(value) ? value[0] : value ?? null; },
       } }));
     });
@@ -36,6 +37,23 @@ const call = (route: string, init: { method?: string; headers?: Record<string, s
   });
 
 describe("isolated management handler", () => {
+  it("serves only static install metadata and correctly sized icons before pairing", async () => {
+    const manifest = await call("/manifest.webmanifest");
+    expect(manifest.status).toBe(200);
+    expect(manifest.headers.get("content-type")).toContain("application/manifest+json");
+    expect(manifest.headers.get("cache-control")).toBe("no-store");
+    expect(JSON.parse(manifest.body.toString())).toMatchObject({ name: "C2C Manager", short_name: "C2C", id: "/", start_url: "/", scope: "/", display: "standalone" });
+    for (const size of [192, 512]) {
+      const icon = await call(`/icon-${size}.png`);
+      expect(icon.headers.get("content-type")).toContain("image/png");
+      expect(icon.body.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+      expect(icon.body.readUInt32BE(16)).toBe(size);
+      expect(icon.body.readUInt32BE(20)).toBe(size);
+    }
+    expect((await call("/manifest.webmanifest", { headers: { host: "evil.test" } })).status).toBe(403);
+    expect((await call("/service-worker.js")).status).toBe(404);
+    expect((await call("/inbox")).status).toBe(401);
+  });
   it("requires HTTPS origin configuration", () => {
     expect(() => createWebManagerApp("http://manager.example.test", sessions)).toThrow();
   });
