@@ -6,6 +6,7 @@ import { terminal, type CommandRecord } from '../command-requests/types.js';
 import { localCommandReceipt } from '../command-requests/receipt.js';
 import { patchDetail } from './details.js';
 import { HISTORY_RETENTION_MS } from './retention.js';
+import { historySnapshot, historyVersion } from './history-cache.js';
 
 export { HISTORY_RETENTION_MS } from './retention.js';
 type RecordType = WriteRequestRecord | CommandRecord;
@@ -57,7 +58,7 @@ export async function historyPage(writes: WriteRequestService, commands: Command
   const started = performance.now();
   if (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 100 || (options.workspace !== undefined && (!options.workspace || options.workspace.length > 4096))) throw new Error('Invalid history filter');
   const cursor = options.cursor ? parseCursor(options.cursor) : undefined;
-  const revisions = [writes.historyRevision(), commands.historyRevision()];
+  const revisions = await Promise.all([historyVersion(writes, budget), historyVersion(commands, budget)]);
   const entries: HistoryItem[] = [];
   let matched = 0;
   let nextCutoff = Infinity;
@@ -72,11 +73,14 @@ export async function historyPage(writes: WriteRequestService, commands: Command
     if (index < 0) { if (entries.length < options.limit) entries.push(entry); }
     else { if (entries.length === options.limit) entries.pop(); entries.splice(index, 0, entry); }
   };
-  if (!options.kind || options.kind === 'patch') await writes.visitHistory(budget, visit);
-  if (!options.kind || options.kind === 'command') await commands.visitHistory(budget, visit);
+  if (!options.kind || options.kind === 'patch') for (const record of await historySnapshot(writes, budget)) { budget.check(); visit(record); }
+  if (!options.kind || options.kind === 'command') for (const record of await historySnapshot(commands, budget)) { budget.check(); visit(record); }
   budget.check();
   if (now + (performance.now() - started) >= nextCutoff) throw new Error('History eligibility changed during observation');
-  if (revisions[0] !== writes.historyRevision() || revisions[1] !== commands.historyRevision()) throw new Error('History changed during observation');
+  const finalRevisions = await Promise.all([historyVersion(writes, budget), historyVersion(commands, budget)]);
+  budget.check();
+  if (now + (performance.now() - started) >= nextCutoff) throw new Error('History eligibility changed during observation');
+  if (revisions[0] !== finalRevisions[0] || revisions[1] !== finalRevisions[1]) throw new Error('History changed during observation');
   const hasMore = matched > entries.length, last = entries.at(-1);
   return { schema_version: 1, requests: entries, has_more: hasMore,
     next_cursor: hasMore && last ? Buffer.from(JSON.stringify({ activity_at: last.activity_at, request_id: last.request_id })).toString('base64url') : null };

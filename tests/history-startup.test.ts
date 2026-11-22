@@ -2,9 +2,21 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { startBroker } from '../src/broker/server.js';
 import { WriteRequestStore, terminalRecord } from '../src/write-requests/store.js';
+import { CommandRequestStore } from '../src/command-requests/store.js';
+import { CommandRequestService } from '../src/command-requests/service.js';
 import { makeTmpDir, cleanup } from './helpers.js';
 
 describe('patch history startup cleanup', () => {
+  it('initializes command history without materializing the whole store', async () => {
+    const state = makeTmpDir('command-startup-large'), store = new CommandRequestStore(state);
+    const stamp = new Date().toISOString();
+    store.create({id: `cr_${'a'.repeat(24)}`, kind: 'command', status: 'completed', workspaceId: 'ws', argv: ['cmd'], cwd: '.', reason: 'test', createdAt: stamp, expiresAt: stamp, startedAt: stamp, resolvedAt: stamp,
+      result: {exitCode: 0, signal: null, stdout: 'x'.repeat(256 * 1024), stderr: '', stdoutTruncated: false, stderrTruncated: false, outputIncomplete: false}});
+    const list = vi.spyOn(store, 'list').mockImplementation(() => { throw Error('Whole-store materialization is forbidden'); });
+    const service = new CommandRequestService({store, resolveTarget: () => { throw Error('unused'); }});
+    try { await service.initialize(); expect(list).not.toHaveBeenCalled(); }
+    finally { await service.close(); cleanup(state); }
+  });
   it('does not materialize near-cap patch bodies when starting or listing receipts', async () => {
     const state = makeTmpDir('history-startup-large'), store = new WriteRequestStore(state), now = new Date().toISOString();
     for (let n = 0; n < 40; n++) store.create({id: `wr_${n.toString(16).padStart(24, '0')}`, kind: 'patch', status: 'rejected', workspaceId: 'ws', approvalMode: 'manual-local', files: [], preconditions: [], patch: 'x'.repeat(1024 * 1024), createdAt: now, resolvedAt: now});

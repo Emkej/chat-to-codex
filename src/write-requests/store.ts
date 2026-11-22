@@ -5,6 +5,9 @@ import type { WriteReadBudget } from "./read-budget.js";
 import { MAX_PATCH_BYTES } from "./patch.js";
 import { ensureDir, getStateDir } from "../config/paths.js";
 import { isTerminal, WriteRequestError, type WriteRequestRecord, type WriteRequestStatus } from "./types.js";
+import { storeVersion } from '../inbox/store-version.js';
+
+type ReadControl = Pick<WriteReadBudget, 'check' | 'signal'>;
 
 const REQUEST_ID = /^wr_[a-f0-9]{24}$/;
 const TERMINAL_STATUSES = new Set<WriteRequestStatus>(["applied", "rejected", "stale", "expired", "failed"]);
@@ -50,6 +53,10 @@ export class WriteRequestStore {
   readonly directory: string;
   revision = 0;
 
+  historyVersion(check?: () => void): Promise<string> {
+    return storeVersion(this.directory, this.revision, check);
+  }
+
   constructor(stateDir = getStateDir(), private readonly onChange?: () => void) {
     try {
       const canonicalStateDir = fs.realpathSync.native(ensureDir(path.resolve(stateDir)));
@@ -84,7 +91,7 @@ export class WriteRequestStore {
     return decodeRecord(text, id);
   }
 
-  async getObserved(id: string, budget: WriteReadBudget): Promise<WriteRequestRecord | null> {
+  async getObserved(id: string, budget: ReadControl): Promise<WriteRequestRecord | null> {
     budget.check();
     const file = this.filePath(id);
     let handle: fs.promises.FileHandle | undefined;
@@ -109,7 +116,11 @@ export class WriteRequestStore {
   }
 
   /** Sequential traversal; each record and patch die before the next read starts. */
-  async visitObserved(budget: WriteReadBudget, visit: (record: WriteRequestRecord) => void): Promise<void> {
+  async visitObserved(budget: ReadControl, visit: (record: WriteRequestRecord) => void): Promise<void> {
+    await this.visitRecords(budget, visit);
+  }
+
+  private async visitRecords(budget: ReadControl, visit: (record: WriteRequestRecord) => void): Promise<void> {
     budget.check();
     let directory: fs.Dir | undefined;
     try {
@@ -131,7 +142,13 @@ export class WriteRequestStore {
     }
   }
 
-  private async visitObservedFile(id: string, budget: WriteReadBudget, visit: (record: WriteRequestRecord) => void): Promise<void> {
+  /** Lifecycle maintenance has no read deadline, but must yield between records. */
+  async visitMaintenance(visit: (record: WriteRequestRecord) => void): Promise<void> {
+    const budget: ReadControl = {check() {}, signal: new AbortController().signal};
+    await this.visitRecords(budget, visit);
+  }
+
+  private async visitObservedFile(id: string, budget: ReadControl, visit: (record: WriteRequestRecord) => void): Promise<void> {
     const record = await this.getObserved(id, budget);
     if (!record) throw storageError(new Error("Write-request record disappeared while observing."));
     budget.check();
@@ -151,23 +168,6 @@ export class WriteRequestStore {
       if (!record) throw storageError(new Error("Write-request record disappeared while listing."));
       return record;
     });
-  }
-
-  /** Sequential traversal for lifecycle maintenance without retaining patch bodies. */
-  visit(visit: (record: WriteRequestRecord) => void): void {
-    let directory: fs.Dir | undefined;
-    try {
-      directory = fs.opendirSync(this.directory);
-      for (;;) {
-        const entry = directory.readSync();
-        if (!entry) break;
-        if (!entry.name.endsWith('.json')) continue;
-        const record = this.get(entry.name.slice(0, -5));
-        if (!record) throw storageError(new Error('Write-request record disappeared while visiting.'));
-        visit(record);
-      }
-    } catch (error) { throw storageError(error); }
-    finally { directory?.closeSync(); }
   }
 
   update(record: WriteRequestRecord): void {

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { COMMAND_ID, CommandRequestError, OUTPUT_BYTES, terminal, validateInput, type CommandRecord } from "./types.js";
+import { storeVersion } from '../inbox/store-version.js';
 
 const KEYS = new Set(["id", "kind", "status", "workspaceId", "worktreeId", "argv", "cwd", "reason", "createdAt", "expiresAt", "startedAt", "resolvedAt", "resolutionCode", "leader", "result"]);
 const date = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
@@ -40,6 +41,9 @@ function storageError(): CommandRequestError {
 export class CommandRequestStore {
   readonly directory: string;
   revision = 0;
+  historyVersion(check?: () => void): Promise<string> {
+    return storeVersion(this.directory, this.revision, check);
+  }
   constructor(stateDir: string, private readonly onChange?: () => void) {
     fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
     this.directory = path.join(fs.realpathSync(stateDir), "command-requests");

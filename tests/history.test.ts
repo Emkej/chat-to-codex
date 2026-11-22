@@ -26,6 +26,22 @@ function services(patches: WriteRequestRecord[], commands: CommandRecord[]) {
   return { writes, cmds };
 }
 describe('local history observation', () => {
+  it('reuses body-free snapshots across pages and invalidates only the changed store', async () => {
+    const patches = Array.from({length: 12}, (_, n) => patch(n)), commands = [command(40, 0)];
+    const {writes, cmds} = services(patches, commands);
+    let revision = 0; writes.historyRevision = () => revision;
+    const patchScan = vi.spyOn(writes, 'visitHistory'), commandScan = vi.spyOn(cmds, 'visitHistory');
+    const budget = new WriteReadBudget();
+    try {
+      const first = await historyPage(writes, cmds, {limit: 10}, budget, now);
+      await historyPage(writes, cmds, {limit: 10, cursor: first.next_cursor!}, budget, now);
+      expect(patchScan).toHaveBeenCalledTimes(1); expect(commandScan).toHaveBeenCalledTimes(1);
+      patches.push(patch(100)); revision++;
+      const changed = await historyPage(writes, cmds, {limit: 100}, budget, now);
+      expect(changed.requests.some(row => row.request_id === id('wr', 100))).toBe(true);
+      expect(patchScan).toHaveBeenCalledTimes(2); expect(commandScan).toHaveBeenCalledTimes(1);
+    } finally { budget.close(); }
+  });
   it('filters before bounded pagination, sorts ties by ID, and omits bodies', async () => {
     const { writes, cmds } = services(Array.from({ length: 25 }, (_, n) => patch(n)), [command(40, 1)]);
     const budget = new WriteReadBudget();

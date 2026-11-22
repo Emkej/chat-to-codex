@@ -37,8 +37,11 @@ export class CommandRequestService {
   }
   async initialize(): Promise<void> {
     await this.mutex.run(async () => {
-      for (const record of this.options.store.list()) {
-        if (record.status !== "running") continue;
+      const running: CommandRecord[] = [];
+      await this.options.store.visitObserved(new AbortController().signal, () => {}, record => {
+        if (record.status === "running") running.push(record);
+      });
+      for (const record of running) {
         let termination: NonNullable<CommandRecord["result"]>["termination"] = "absent";
         try {
           if (record.leader) {
@@ -137,6 +140,7 @@ export class CommandRequestService {
     }
   }
   historyRevision(): number { return this.options.store.revision; }
+  historyVersion(check?: () => void): Promise<string> { return this.options.store.historyVersion(check); }
   async getHistoryRecord(id: string, budget: WriteReadBudget): Promise<CommandRecord | null> {
     this.requireReady();
     const pinned = this.blocked && this.active?.record.id === id ? this.active.record : undefined;

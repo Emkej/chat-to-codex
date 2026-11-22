@@ -138,7 +138,7 @@ export class WriteRequestService {
     const prepared = preparePatch(target.workspace, input.patch, this.protectedRoots);
     return this.mutex.run(async () => {
       this.assertWritable();
-      this.expireAndPruneLocked();
+      await this.expireAndPruneLocked();
       const record = initialRecord(this.newId(), target, "manual-local", prepared, this.now(), input.patch);
       this.store.create(record);
       return toReceipt(record);
@@ -162,7 +162,7 @@ export class WriteRequestService {
   async approveManualRequest(id: string): Promise<WriteRequestReceipt> {
     return this.mutex.run(async () => {
       this.assertWritable();
-      this.expireAndPruneLocked();
+      await this.expireAndPruneLocked();
       const request = this.requireRequest(id);
       if (request.status === "expired") throw new WriteRequestError("WRITE_REQUEST_EXPIRED", "Write request has expired.");
       if (request.status !== "pending" || request.approvalMode !== "manual-local") {
@@ -206,7 +206,7 @@ export class WriteRequestService {
   async rejectManualRequest(id: string): Promise<WriteRequestReceipt> {
     return this.mutex.run(async () => {
       this.assertWritable();
-      this.expireAndPruneLocked();
+      await this.expireAndPruneLocked();
       const request = this.requireRequest(id);
       if (request.status === "expired") throw new WriteRequestError("WRITE_REQUEST_EXPIRED", "Write request has expired.");
       if (request.status !== "pending" || request.approvalMode !== "manual-local") {
@@ -262,10 +262,10 @@ export class WriteRequestService {
 
   async listRequests(options: ListWriteRequestsOptions = {}): Promise<WriteRequestReceipt[]> {
     return this.mutex.run(async () => {
-      if (!this.blockedByRollback) this.expireAndPruneLocked();
+      if (!this.blockedByRollback) await this.expireAndPruneLocked();
       const limit = Math.min(100, Math.max(1, Math.floor(options.limit ?? 50)));
       const receipts: WriteRequestReceipt[] = [];
-      this.store.visit(record => {
+      await this.store.visitMaintenance(record => {
         if ((options.workspaceId !== undefined && record.workspaceId !== options.workspaceId) ||
           (options.worktreeId !== undefined && record.worktreeId !== (options.worktreeId ?? undefined)) ||
           (options.status !== undefined && record.status !== options.status)) return;
@@ -304,6 +304,7 @@ export class WriteRequestService {
   }
 
   historyRevision(): number { return this.store.revision; }
+  historyVersion(check?: () => void): Promise<string> { return this.store.historyVersion(check); }
 
   async getHistoryRecord(id: string, budget: WriteReadBudget): Promise<WriteRequestRecord | null> {
     return this.store.getObserved(id, budget);
@@ -323,7 +324,7 @@ export class WriteRequestService {
 
   async getRequest(id: string, includePatch = false): Promise<WriteRequestDetails> {
     return this.mutex.run(async () => {
-      if (!this.blockedByRollback) this.expireAndPruneLocked();
+      if (!this.blockedByRollback) await this.expireAndPruneLocked();
       const record = this.requireRequest(id);
       return { ...toReceipt(record), ...(includePatch && record.status === "pending" && record.patch !== undefined ? { patch: record.patch } : {}) };
     });
@@ -396,15 +397,15 @@ export class WriteRequestService {
     throw failure;
   }
 
-  private expireAndPruneLocked(): void {
+  private async expireAndPruneLocked(): Promise<void> {
     const now = this.now();
     const nowIso = new Date(now).toISOString();
     const cutoff = new Date(now - HISTORY_RETENTION_MS).toISOString();
     const candidates: string[] = [];
-    this.store.visit(record => {
+    await this.store.visitMaintenance(record => {
       if (terminalExpired(record, nowIso) || terminalReceiptPastRetention(record, cutoff)) candidates.push(record.id);
     });
-    for (const id of candidates) {
+    for (const [index, id] of candidates.entries()) {
       const record = this.store.get(id);
       if (!record) throw new WriteRequestError('WRITE_RECEIPT_PERSIST_FAILED', 'Write-request record disappeared during cleanup.');
       if (terminalExpired(record, nowIso)) {
@@ -414,6 +415,7 @@ export class WriteRequestService {
       } else if (terminalReceiptPastRetention(record, cutoff)) {
         this.store.remove(record.id);
       }
+      if (index + 1 < candidates.length) await new Promise<void>(resolve => setImmediate(resolve));
     }
   }
 }

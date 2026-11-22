@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
 import { Workspace } from '../src/workspace/manager.js';
 import { WriteRequestStore } from '../src/write-requests/store.js';
 import { WriteRequestService } from '../src/write-requests/service.js';
@@ -9,6 +11,20 @@ import { historyDetail, historyPage, HISTORY_RETENTION_MS } from '../src/inbox/h
 import { makeTmpDir, write } from './helpers.js';
 
 describe('real store history', () => {
+  it('invalidates cached metadata when an existing record is rewritten in place', async () => {
+    const root = makeTmpDir('history-cache-workspace'), state = makeTmpDir('history-cache-state'), workspace = new Workspace(root);
+    const store = new WriteRequestStore(state), id = `wr_${'a'.repeat(24)}`, stamp = new Date().toISOString();
+    store.create({id, kind: 'patch', status: 'rejected', workspaceId: 'ws', approvalMode: 'manual-local', files: [], preconditions: [], patch: 'diff', createdAt: stamp, resolvedAt: stamp});
+    const writes = new WriteRequestService({store, protectedRoots: [], resolveTarget: workspaceId => ({workspace, workspaceId})});
+    const commands = new CommandRequestService({store: new CommandRequestStore(state), resolveTarget: workspaceId => ({workspace, workspaceId})});
+    await commands.initialize(); const budget = new WriteReadBudget();
+    try {
+      expect((await historyPage(writes, commands, {limit: 10}, budget, Date.now())).requests[0].status).toBe('rejected');
+      const file = path.join(store.directory, `${id}.json`), record = JSON.parse(fs.readFileSync(file, 'utf8'));
+      fs.writeFileSync(file, JSON.stringify({...record, status: 'stale'}));
+      expect((await historyPage(writes, commands, {limit: 10}, budget, Date.now())).requests[0].status).toBe('stale');
+    } finally {budget.close(); await commands.close();}
+  });
   it('scans near-cap records without retaining bodies in the page and respects cancellation', async () => {
     const root = makeTmpDir('history-large'), state = makeTmpDir('history-large-state'), workspace = new Workspace(root);
     const patchStore = new WriteRequestStore(state), commandStore = new CommandRequestStore(state);
