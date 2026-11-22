@@ -62,7 +62,8 @@ describe("workspace detail presentation", () => {
 
   it("wraps graphemes and removes terminal control sequences", () => {
     expect(wrapDetailValue("a\u0301世界a", 3)).toEqual(["a\u0301世", "界a"]);
-    expect(wrapDetailValue("\x1b[31mAlpha\x1b[0m\x07", 80)).toEqual(["Alpha"]);
+    expect(wrapDetailValue("\x1b[31mAlpha\x1b[0m\x07", 80)).toEqual(["Alpha "]);
+    expect(wrapDetailValue("Alpha\x07Beta", 80)).toEqual(["Alpha Beta"]);
   });
 
   it.each(["〈", "𛀀"])("keeps every suffix reachable when %s occupies two terminal cells", (wide) => {
