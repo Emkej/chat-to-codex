@@ -3,10 +3,15 @@ import path from "node:path";
 import { createECDH, randomBytes } from "node:crypto";
 import { parseChromePushSubscription, type ChromePushSubscription } from "./push-validation.js";
 
-type Entry = { session: string; subscription: ChromePushSubscription };
-type State = { publicKey: string; privateKey: string; subscriptions: Entry[] };
+export type PushEntry = { session: string; subscription: ChromePushSubscription };
+type State = { publicKey: string; privateKey: string; subscriptions: PushEntry[] };
 const SESSION_ID = /^[a-f0-9]{64}$/;
 const MAX_SUBSCRIPTIONS = 5;
+
+function sameEntry(a: PushEntry, b: PushEntry): boolean {
+  return a.session === b.session && a.subscription.endpoint === b.subscription.endpoint &&
+    a.subscription.keys.p256dh === b.subscription.keys.p256dh && a.subscription.keys.auth === b.subscription.keys.auth;
+}
 
 export function encodeVapidPrivateKey(key: Buffer): string {
   if (key.length < 1 || key.length > 32) throw new Error("Invalid VAPID private key.");
@@ -40,6 +45,10 @@ export class WebPushStore {
     return this.read()?.subscriptions.some(entry => entry.session === session && entry.subscription.endpoint === endpoint) ?? false;
   }
 
+  matches(target: PushEntry): boolean {
+    return this.read()?.subscriptions.some(entry => sameEntry(entry, target)) ?? false;
+  }
+
   add(session: string, input: unknown, eligible: (session: string) => boolean): void {
     const subscription = parseChromePushSubscription(input);
     if (!SESSION_ID.test(session) || !eligible(session) || !subscription) throw new Error("Invalid push subscription.");
@@ -58,11 +67,25 @@ export class WebPushStore {
     this.write(state);
   }
 
+  removeIfMatch(target: PushEntry): void {
+    const state = this.read();
+    if (!state) return;
+    const previous = state.subscriptions.length;
+    state.subscriptions = state.subscriptions.filter(entry => !sameEntry(entry, target));
+    if (state.subscriptions.length !== previous) this.write(state);
+  }
+
   clear(): void {
     const state = this.read();
     if (!state) return;
     state.subscriptions = [];
     this.write(state);
+  }
+
+  eligible(allowed: (session: string) => boolean): { publicKey: string; privateKey: string; subscriptions: PushEntry[] } | null {
+    const state = this.read();
+    if (!state) return null;
+    return { publicKey: state.publicKey, privateKey: state.privateKey, subscriptions: state.subscriptions.filter(entry => allowed(entry.session)) };
   }
 
   private ensureDirectory(create: boolean): boolean {

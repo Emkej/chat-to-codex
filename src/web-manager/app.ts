@@ -13,7 +13,7 @@ const COOKIE = "c2c_web_session";
 const cookieOptions = { httpOnly: true, secure: true, sameSite: "strict" as const, path: "/" };
 
 /** Construct only the isolated handler; the broker owns whether it is ever listened on. */
-export function createWebManagerApp(origin: string, sessions: WebSessions, observation?: WebObservation, actions?: WebPatchActions, push?: WebPushStore): express.Express {
+export function createWebManagerApp(origin: string, sessions: WebSessions, observation?: WebObservation, actions?: WebPatchActions, push?: WebPushStore, pushChanged?: () => void): express.Express {
   const url = new URL(origin);
   if (url.protocol !== "https:" || url.origin !== origin || url.username || url.password) {
     throw new Error("Web manager requires an exact HTTPS origin.");
@@ -76,6 +76,7 @@ export function createWebManagerApp(origin: string, sessions: WebSessions, obser
     sessions.logout(secret);
     // Revocation remains effective even when stale push state cannot be cleaned.
     try { push?.remove(identity); } catch { /* Ineligible sessions cannot receive sends. */ }
+    pushChanged?.();
     res.clearCookie(COOKIE, cookieOptions);
     res.status(204).end();
   });
@@ -94,12 +95,13 @@ export function createWebManagerApp(origin: string, sessions: WebSessions, obser
         const subscription = parseChromePushSubscription(body);
         if (!subscription) { res.status(400).end(); return; }
         push.add(identity, subscription, id => sessions.activeIdentity(id));
+        pushChanged?.();
         res.status(204).end(); return;
       }
       const endpoint = (body as { endpoint?: unknown }).endpoint;
       if (Object.keys(body).join(",") !== "endpoint" || typeof endpoint !== "string" || endpoint.length > 2048) { res.status(400).end(); return; }
       if (req.path === "/push/status") { res.json({ registered: push.has(identity, endpoint) }); return; }
-      push.remove(identity, endpoint); res.status(204).end();
+      push.remove(identity, endpoint); pushChanged?.(); res.status(204).end();
     } catch { res.status(503).json({ error: "Notifications unavailable." }); }
   });
   app.get(["/inbox", "/inbox/:id"], async (req, res) => {

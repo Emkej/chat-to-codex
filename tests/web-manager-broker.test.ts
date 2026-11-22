@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import net from "node:net";
 import http from "node:http";
-import { randomUUID } from "node:crypto";
+import { createECDH, randomBytes, randomUUID } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { startBroker } from "../src/broker/server.js";
 import * as listener from "../src/web-manager/listener.js";
@@ -14,6 +14,9 @@ import { WebSessions } from "../src/web-manager/sessions.js";
 import { WebObservation } from "../src/web-manager/observation.js";
 import { WebPatchActions } from "../src/web-manager/actions.js";
 import * as forward from "../src/web-manager/ssh-forward.js";
+import { sendNotification } from "web-push";
+
+vi.mock("web-push", () => ({ sendNotification: vi.fn(async () => ({ statusCode: 201 })) }));
 
 function web(port: number, route: string, options: { method?: string; cookie?: string; body?: string } = {}) {
   return new Promise<{ status: number; body: string; cookie: string }>((resolve, reject) => {
@@ -29,6 +32,28 @@ function web(port: number, route: string, options: { method?: string; cookie?: s
 }
 
 describe("broker web listener lifecycle", () => {
+  it("sends a generic push after an authenticated subscription and new request", async () => {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "c2c-push-broker-"));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "c2c-push-target-"));
+    const observe = vi.spyOn(WebObservation.prototype, "inbox");
+    const broker = await startBroker({ stateDir, port: 0, persistRuntime: false, webManager: { origin: "https://manager.example.test", port: 0 } });
+    try {
+      fs.writeFileSync(path.join(root, "file.txt"), "before\n");
+      const workspaceId = broker.registry.register({ root }).id;
+      const admin = await fetch(`${broker.localBaseUrl()}/admin/web-manager/pairing`, { method: "POST", headers: { authorization: `Bearer ${broker.adminToken}` } });
+      const { code } = await admin.json();
+      const session = await web(broker.webManagerPort!, "/session/pair", { method: "POST", body: JSON.stringify({ code }) });
+      expect((await web(broker.webManagerPort!, "/push/key", { method: "POST", cookie: session.cookie, body: "{}" })).status).toBe(200);
+      const key = createECDH("prime256v1"); key.generateKeys();
+      const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/test", keys: { p256dh: key.getPublicKey().toString("base64url"), auth: randomBytes(16).toString("base64url") } };
+      expect((await web(broker.webManagerPort!, "/push/subscribe", { method: "POST", cookie: session.cookie, body: JSON.stringify(sub) })).status).toBe(204);
+      await vi.waitFor(() => expect(observe).toHaveBeenCalled());
+      await observe.mock.results[0].value;
+      await broker.writeRequests!.createManualRequest({ workspaceId, patch: "--- a/file.txt\n+++ b/file.txt\n@@ -1 +1 @@\n-before\n+after\n" });
+      await vi.waitFor(() => expect(sendNotification).toHaveBeenCalledOnce());
+      expect(vi.mocked(sendNotification).mock.calls[0][1]).toBeUndefined();
+    } finally { await broker.close(); observe.mockRestore(); vi.mocked(sendNotification).mockClear(); fs.rmSync(stateDir, { recursive: true, force: true }); fs.rmSync(root, { recursive: true, force: true }); }
+  });
   it("mounts patch actions only with the configured private forward and delegates to the broker", async () => {
     const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "c2c-web-wired-state-"));
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "c2c-web-wired-target-"));

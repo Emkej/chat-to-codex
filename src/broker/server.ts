@@ -42,6 +42,7 @@ import { InboxEvents } from "./inbox-events.js";
 import { WebSessions } from "../web-manager/sessions.js";
 import { createWebManagerApp } from "../web-manager/app.js";
 import { WebPushStore } from "../web-manager/push-store.js";
+import { PushDelivery } from "../web-manager/push-delivery.js";
 import { closeWebManager, listenWebManager } from "../web-manager/listener.js";
 import { WebObservation } from "../web-manager/observation.js";
 import { WebPatchActions } from "../web-manager/actions.js";
@@ -253,6 +254,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
   const inboxEvents = new InboxEvents();
   const webSessions = opts.webManager ? new WebSessions(stateDir) : undefined;
   const webPush = webSessions ? new WebPushStore(stateDir) : undefined;
+  let pushDelivery: PushDelivery | undefined;
 
   if (webSessions) {
     app.post("/admin/web-manager/pairing", adminGuard, (_req, res) => {
@@ -261,6 +263,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
     app.post("/admin/web-manager/revoke-all", adminGuard, (_req, res) => {
       webSessions.revokeAll();
       try { webPush?.clear(); } catch { logger.error("Could not clean revoked push subscriptions."); }
+      pushDelivery?.reconcile();
       res.status(204).end();
     });
   }
@@ -504,6 +507,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
   let webForward: WebForward | undefined;
   let webClosing: Promise<void> | undefined;
   const disableWeb = (): Promise<void> => {
+    pushDelivery?.stop();
     if (!webServer) return Promise.resolve();
     return webClosing ??= closeWebManager(webServer);
   };
@@ -511,7 +515,9 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
     if (opts.webManager && webSessions) {
       const observation = lifecycle && commandRequests ? new WebObservation(lifecycle, commandRequests) : undefined;
       const actions = lifecycle && opts.webManager.forward ? new WebPatchActions(lifecycle) : undefined;
-      webServer = await listenWebManager(createWebManagerApp(opts.webManager.origin, webSessions, observation, actions, webPush), opts.webManager.port);
+      if (observation && webPush) pushDelivery = new PushDelivery(inboxEvents, signal => observation.inbox(signal), webPush, webSessions, message => logger.warn(message));
+      webServer = await listenWebManager(createWebManagerApp(opts.webManager.origin, webSessions, observation, actions, observation ? webPush : undefined,
+        () => pushDelivery?.reconcile()), opts.webManager.port);
       if (opts.webManager.forward) {
         const webPort = (webServer.address() as { port: number }).port;
         webForward = await startWebForward(opts.webManager.forward, webPort, () => {
@@ -522,6 +528,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
         persistRuntime();
         startupReady = true;
       }
+      pushDelivery?.reconcile();
     }
   } catch (error) {
     try {
