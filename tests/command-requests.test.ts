@@ -182,6 +182,7 @@ describe("command domain and exact runner", () => {
   it("validates the whole history before pruning any expired records", async () => {
     let now = Date.now();
     const f = await fixture({ now: () => now }), expired = await f.create(), corrupt = await f.create();
+    (f.service as any).catalog = undefined; // Exercise validated traversal fallback.
     const expiredFile = path.join(f.store.directory, expired.id + ".json");
     const before = fs.readFileSync(expiredFile);
     fs.writeFileSync(path.join(f.store.directory, corrupt.id + ".json"), "{}");
@@ -191,6 +192,7 @@ describe("command domain and exact runner", () => {
   });
   it("serializes lifecycle actions and shutdown while asynchronous pruning is in progress", async () => {
     const f = await fixture(), request = await f.create();
+    (f.service as any).catalog = undefined;
     let release!: () => void, entered!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     const started = new Promise<void>(resolve => { entered = resolve; });
@@ -216,6 +218,7 @@ describe("command domain and exact runner", () => {
   });
   it("rejects writes queued after shutdown without changing records after close", async () => {
     const f = await fixture(), first = await f.create(), other = await f.create();
+    (f.service as any).catalog = undefined;
     let release!: () => void, entered!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     const started = new Promise<void>(resolve => { entered = resolve; });
@@ -240,6 +243,7 @@ describe("command domain and exact runner", () => {
     const request = await f.create(), approval = f.service.approve(request.id);
     await vi.waitFor(() => expect(fake.spawnProcess).toHaveBeenCalled());
     fake.child.emit("spawn"); await approval;
+    (f.service as any).catalog = undefined;
     let release!: () => void, entered!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     const started = new Promise<void>(resolve => { entered = resolve; });
@@ -261,6 +265,7 @@ describe("command domain and exact runner", () => {
   });
   it("yields to the event loop while pruning retained command output", async () => {
     const f = await fixture(), request = await f.create();
+    (f.service as any).catalog = undefined;
     const output = "x".repeat(OUTPUT_BYTES);
     for (let i = 0; i < 100; i++) {
       f.store.create({ ...request, id: `cr_${i.toString(16).padStart(24, "0")}`, status: "completed",

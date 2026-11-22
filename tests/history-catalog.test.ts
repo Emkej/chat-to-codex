@@ -16,6 +16,17 @@ function expected(records: RecordType[], workspace?: string, failures = false) {
 }
 
 describe('ordered history catalog', () => {
+  it('selects pending and retention candidates at exact cutoffs and tracks updates', () => {
+    const active = {...record(0), expiresAt:iso(now + 1)} as RecordType;
+    const expired = {...record(4), expiresAt:iso(now)} as RecordType;
+    const old = {...record(1), resolvedAt:iso(now - HISTORY_RETENTION_MS)} as RecordType;
+    const recent = {...record(2), resolvedAt:iso(now - HISTORY_RETENTION_MS + 1)} as RecordType;
+    const catalog = new HistoryCatalog([active, expired, old, recent]);
+    expect([...catalog.pending()].map(r => r.id)).toEqual([active.id, expired.id]);
+    expect(new Set(catalog.maintenance(now))).toEqual(new Set([expired.id, old.id]));
+    catalog.put({...active, status:'rejected',resolvedAt:iso(now)} as RecordType);
+    expect([...catalog.pending()].map(r => r.id)).toEqual([expired.id]);
+  });
   it('matches source projection and cursor pages for filters, ties and mutations', () => {
     const records = Array.from({length:150}, (_, i) => record(i));
     records.push({...record(201),status:'rejected',resolvedAt:iso(now - HISTORY_RETENTION_MS)} as RecordType);

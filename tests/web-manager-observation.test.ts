@@ -41,7 +41,8 @@ describe("web inbox observation", () => {
     const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "c2c-web-observe-"));
     const broker = await startBroker({ stateDir, port: 0, persistRuntime: false });
     try {
-      const writes = new WriteRequestStore(stateDir), commands = new CommandRequestStore(stateDir);
+      const writes = (broker.writeRequests as any).store as WriteRequestStore;
+      const commands = (broker.commandRequests as any).options.store as CommandRequestStore;
       const createdAt = new Date().toISOString(), expiresAt = new Date(Date.now() + 60_000).toISOString();
       const patchId = "wr_" + "a".repeat(24), commandId = "cr_" + "b".repeat(24);
       const patch = "--- /dev/null\n+++ b/file.txt\n@@ -0,0 +1 @@\n+<script>unsafe</script>\n";
@@ -72,6 +73,7 @@ describe("web inbox observation", () => {
       expect(overflow.total_pending).toBe(102);
       expect(overflow.requests).toHaveLength(100);
       expect(overflow.overflow).toBe(true);
+      (broker.commandRequests as any).catalog = undefined; // Exercise corruption detection on the fallback path.
       fs.writeFileSync(path.join(commands.directory, "cr_" + "c".repeat(24) + ".json"), "{}");
       await expect(observer.inbox(signal)).rejects.toThrow();
       const cancelled = new AbortController(); cancelled.abort();

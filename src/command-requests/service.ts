@@ -78,13 +78,22 @@ export class CommandRequestService {
     const now = this.now();
     const changes: Array<{ id: string; expired?: boolean }> = [];
     const signal = new AbortController().signal;
-    // Validate the complete history before making any changes, as list() did.
-    await this.options.store.visitObserved(signal, () => {}, (stored) => {
+    const visit = (stored: CommandRecord) => {
       if (stored.id === this.active?.record.id) return;
       const record = this.project(stored, now);
       if (terminal(record) && Date.parse(record.resolvedAt!) + HISTORY_RETENTION_MS <= now) changes.push({ id: record.id });
       else if (stored.status !== record.status) changes.push({ id: record.id, expired: true });
-    }, true);
+    };
+    if (this.catalog && !this.blocked) {
+      let scanned = 0;
+      for (const id of this.catalog.maintenance(now)) {
+        if (id !== this.active?.record.id) changes.push({id});
+        if (++scanned % 256 === 0) await new Promise<void>(resolve => setImmediate(resolve));
+      }
+    } else {
+      // The fallback validates the complete history before making changes.
+      await this.options.store.visitObserved(signal, () => {}, visit, true);
+    }
     for (const [index, change] of changes.entries()) {
       const stored = this.options.store.get(change.id);
       if (!stored) throw new CommandRequestError('INTERNAL_ERROR', 'Command record disappeared during cleanup.');
@@ -123,10 +132,20 @@ export class CommandRequestService {
     this.requireReady();
     const budget = new WriteReadBudget(options.signal, options.timeoutMs);
     const page = emptyInboxPage(), now = options.at ?? this.now();
+    const revision = this.options.store.revision;
     try {
-      await this.options.store.visitObserved(budget.signal, () => budget.check(), (record) => {
+      const visit = (record: CommandRecord) => {
         if (record.status === 'pending' && Date.parse(record.expiresAt) > now) addInboxItem(page, commandInboxItem(record));
-      }, true);
+      };
+      if (this.catalog && !this.blocked) {
+        let scanned = 0;
+        for (const record of this.catalog.pending()) {
+          budget.check();
+          if (++scanned % 256 === 0) {await new Promise<void>(resolve => setImmediate(resolve)); budget.check();}
+          visit(record as CommandRecord);
+        }
+      }
+      else await this.options.store.visitObserved(budget.signal, () => budget.check(), visit, true);
       for (let i = 0; i < page.requests.length; i++) {
         const candidate = page.requests[i];
         const record = await this.options.store.getObserved(candidate.request_id, budget.signal, () => budget.check());
@@ -136,6 +155,7 @@ export class CommandRequestService {
         page.requests[i] = commandInboxItem(record);
       }
       budget.check();
+      if (this.options.store.revision !== revision) throw new CommandRequestError('INTERNAL_ERROR', 'Commands changed while observing inbox.');
       return page;
     } finally { budget.close(); }
   }

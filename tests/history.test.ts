@@ -27,6 +27,18 @@ function services(patches: WriteRequestRecord[], commands: CommandRecord[]) {
   return { writes, cmds };
 }
 describe('local history observation', () => {
+  it('uses only the requested kind when the other catalog is unavailable', async () => {
+    const records = [patch(2)], {writes, cmds} = services(records, []);
+    writes.historyCatalog = () => new HistoryCatalog(records);
+    cmds.historyCatalog = () => undefined;
+    cmds.historyVersion = async () => { throw new Error('unrelated store scanned'); };
+    const budget = new WriteReadBudget();
+    try {
+      expect((await historyPage(writes, cmds, {kind:'patch',limit:10}, budget, now)).requests.map(r => r.request_id)).toEqual([records[0].id]);
+      writes.historyCatalog = () => undefined;
+      expect((await historyPage(writes, cmds, {kind:'patch',limit:10}, budget, now)).requests.map(r => r.request_id)).toEqual([records[0].id]);
+    } finally {budget.close();}
+  });
   it('merges ordered catalogs across both stores without visiting their source files', async () => {
     const patches = Array.from({length:12}, (_, n) => patch(n)), commands = [command(40, 1)];
     const {writes, cmds} = services(patches, commands);

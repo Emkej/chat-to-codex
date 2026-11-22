@@ -157,7 +157,7 @@ describe("local write-request admin API", () => {
       patch: updatePatch("after", "expired-result"),
     });
     const id = String(created.data.id);
-    const store = new WriteRequestStore(stateDir);
+    const store = (broker.writeRequests as any).store as WriteRequestStore;
     const pending = store.get(id) as WriteRequestRecord;
     const expiresAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
     store.update({ ...pending, expiresAt });

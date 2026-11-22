@@ -1,6 +1,7 @@
 import { compare, failure, item, type HistoryItem, type RecordType } from './history.js';
 import { HISTORY_RETENTION_MS } from './retention.js';
 import { HistoryOrdered } from './history-ordered.js';
+import { compact } from './history-cache.js';
 
 type Cursor = Pick<HistoryItem, 'activity_at' | 'request_id'>;
 type Bucket = 'terminal' | 'pending' | 'running';
@@ -12,6 +13,7 @@ const key = (workspace: string | undefined, failures: boolean) => JSON.stringify
 export class HistoryCatalog {
   private readonly entries = new Map<string, Entry>();
   private readonly groups = new Map<string, Group>();
+  private readonly pendingRecords = new Map<string, RecordType>();
   constructor(records: RecordType[]) {
     for (const record of records) this.put(record);
   }
@@ -26,6 +28,7 @@ export class HistoryCatalog {
       if (!group.terminal.size && !group.pending.size && !group.running.size) this.groups.delete(groupKey);
     }
     this.entries.delete(id);
+    this.pendingRecords.delete(id);
   }
 
   put(record: RecordType): void {
@@ -41,6 +44,22 @@ export class HistoryCatalog {
       rows.add(row);
     }
     this.entries.set(record.id, {row, bucket, groups});
+    if (bucket === 'pending') {
+      const metadata = compact(record);
+      if (metadata.kind === 'command') metadata.argv = [metadata.argv[0].slice(0, 256)];
+      this.pendingRecords.set(record.id, metadata);
+    }
+  }
+
+  pending(): Iterable<RecordType> { return this.pendingRecords.values(); }
+
+  *maintenance(now: number): Iterable<string> {
+    const group = this.groups.get(key(undefined, false));
+    if (!group) return;
+    for (const [bucket, cutoff] of [['pending', now], ['terminal', now - HISTORY_RETENTION_MS]] as const) {
+      const cursor = {activity_at:new Date(cutoff).toISOString(), request_id:''};
+      for (const row of group[bucket].from(cursor, true)) yield row.request_id;
+    }
   }
 
   page(workspace: string | undefined, failures: boolean, cursor: Cursor | undefined, limit: number, now: number): {rows: HistoryItem[]; nextBoundary: number} {

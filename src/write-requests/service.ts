@@ -294,16 +294,54 @@ export class WriteRequestService {
   }
 
   async observePending(workspaceId?: string, limit = 100, options: WriteObservationOptions = {}): Promise<PendingObservation> {
-    return this.readObserved(options, (budget, now) => observePending(this.store, budget, now, workspaceId, limit));
+    return this.readObserved(options, async (budget, now) => {
+      if (!this.catalog) return observePending(this.store, budget, now, workspaceId, limit);
+      const revision = this.store.revision;
+      const counts: Record<string, number> = Object.create(null);
+      const pageLimit = Math.min(100, Math.max(1, Math.floor(limit))), selected: RecordType[] = [];
+      let matched = 0;
+      let scanned = 0;
+      for (const record of this.catalog.pending()) {
+        budget.check();
+        if (++scanned % 256 === 0) {await new Promise<void>(resolve => setImmediate(resolve)); budget.check();}
+        if (Date.parse(record.expiresAt!) <= now) continue;
+        counts[record.workspaceId] = (counts[record.workspaceId] ?? 0) + 1;
+        if (workspaceId === undefined || record.workspaceId !== workspaceId) continue;
+        matched++;
+        const index = selected.findIndex(entry => Date.parse(record.createdAt) > Date.parse(entry.createdAt) ||
+          (Date.parse(record.createdAt) === Date.parse(entry.createdAt) && record.id.localeCompare(entry.id) < 0));
+        if (index < 0) {if (selected.length < pageLimit) selected.push(record);}
+        else {if (selected.length === pageLimit) selected.pop(); selected.splice(index, 0, record);}
+      }
+      const requests: WriteRequestReceipt[] = [];
+      for (const metadata of selected) {
+        const record = await this.store.getObserved(metadata.id, budget);
+        if (!record || JSON.stringify(compact(record)) !== JSON.stringify(metadata)) throw new WriteRequestError('WRITE_RECEIPT_PERSIST_FAILED', 'Write-request metadata changed while observing pending requests.');
+        requests.push(toReceipt(record));
+      }
+      budget.check();
+      if (this.store.revision !== revision) throw new WriteRequestError('WRITE_RECEIPT_PERSIST_FAILED', 'Write requests changed while observing pending requests.');
+      return {counts, requests, overflow:matched > pageLimit};
+    });
   }
 
   async observeInbox(options: WriteObservationOptions & { at?: number; includeFiles?: boolean } = {}): Promise<InboxPage> {
     return this.readObserved(options, async (budget, now) => {
       now = options.at ?? now;
+      const revision = this.store.revision;
       const page = emptyInboxPage();
-      await this.store.visitHistory(budget, (record) => {
+      const visit = (record: WriteRequestRecord) => {
         if (record.status === 'pending' && Date.parse(record.expiresAt!) > now) addInboxItem(page, patchInboxItem(record));
-      });
+      };
+      if (this.catalog) {
+        let scanned = 0;
+        for (const record of this.catalog.pending()) {
+          budget.check();
+          if (++scanned % 256 === 0) {await new Promise<void>(resolve => setImmediate(resolve)); budget.check();}
+          visit(record as WriteRequestRecord);
+        }
+      }
+      else await this.store.visitHistory(budget, visit);
       for (let i = 0; i < page.requests.length; i++) {
         const candidate = page.requests[i];
         const record = await this.store.getObserved(candidate.request_id, budget);
@@ -313,6 +351,7 @@ export class WriteRequestService {
         page.requests[i] = patchInboxItem(record, options.includeFiles);
       }
       budget.check();
+      if (this.store.revision !== revision) throw new WriteRequestError('WRITE_RECEIPT_PERSIST_FAILED', 'Write requests changed while observing inbox.');
       return page;
     });
   }
@@ -427,7 +466,13 @@ export class WriteRequestService {
     const cutoff = new Date(now - HISTORY_RETENTION_MS).toISOString();
     const candidates: string[] = [];
     const seed: RecordType[] = [];
-    await this.store.visitMaintenance(record => {
+    if (this.catalog && !rebuildIndex) {
+      for (const id of this.catalog.maintenance(now)) {
+        candidates.push(id);
+        if (candidates.length % 256 === 0) await new Promise<void>(resolve => setImmediate(resolve));
+      }
+    }
+    else await this.store.visitMaintenance(record => {
       if (rebuildIndex) seed.push(compact(record));
       if (terminalExpired(record, nowIso) || terminalReceiptPastRetention(record, cutoff)) candidates.push(record.id);
     }, rebuildIndex);

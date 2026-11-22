@@ -59,10 +59,10 @@ export async function historyPage(writes: WriteRequestService, commands: Command
   if (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 100 || (options.workspace !== undefined && (!options.workspace || options.workspace.length > 4096))) throw new Error('Invalid history filter');
   const cursor = options.cursor ? parseCursor(options.cursor) : undefined;
   const writeCatalog = writes.historyCatalog?.(), commandCatalog = commands.historyCatalog?.();
-  if (writeCatalog && commandCatalog) {
+  if ((options.kind === 'command' || writeCatalog) && (options.kind === 'patch' || commandCatalog)) {
     const pages = [];
-    if (!options.kind || options.kind === 'patch') pages.push(writeCatalog.page(options.workspace, !!options.failures, cursor, options.limit + 1, now));
-    if (!options.kind || options.kind === 'command') pages.push(commandCatalog.page(options.workspace, !!options.failures, cursor, options.limit + 1, now));
+    if (!options.kind || options.kind === 'patch') pages.push(writeCatalog!.page(options.workspace, !!options.failures, cursor, options.limit + 1, now));
+    if (!options.kind || options.kind === 'command') pages.push(commandCatalog!.page(options.workspace, !!options.failures, cursor, options.limit + 1, now));
     const rows = pages.flatMap(page => page.rows).sort(compare), entries = rows.slice(0, options.limit).map(row => ({...row, summary:{...row.summary}}));
     budget.check();
     if (now + (performance.now() - started) >= Math.min(...pages.map(page => page.nextBoundary))) throw new Error('History eligibility changed during observation');
@@ -70,7 +70,8 @@ export async function historyPage(writes: WriteRequestService, commands: Command
     return {schema_version:1, requests:entries, has_more:hasMore,
       next_cursor:hasMore && last ? Buffer.from(JSON.stringify({activity_at:last.activity_at, request_id:last.request_id})).toString('base64url') : null};
   }
-  const revisions = await Promise.all([historyVersion(writes, budget), historyVersion(commands, budget)]);
+  const readers = options.kind === 'patch' ? [writes] : options.kind === 'command' ? [commands] : [writes, commands];
+  const revisions = await Promise.all(readers.map(reader => historyVersion(reader, budget)));
   const entries: HistoryItem[] = [];
   let matched = 0;
   let nextCutoff = Infinity;
@@ -89,10 +90,10 @@ export async function historyPage(writes: WriteRequestService, commands: Command
   if (!options.kind || options.kind === 'command') for (const record of await historySnapshot(commands, budget)) { budget.check(); visit(record); }
   budget.check();
   if (now + (performance.now() - started) >= nextCutoff) throw new Error('History eligibility changed during observation');
-  const finalRevisions = await Promise.all([historyVersion(writes, budget), historyVersion(commands, budget)]);
+  const finalRevisions = await Promise.all(readers.map(reader => historyVersion(reader, budget)));
   budget.check();
   if (now + (performance.now() - started) >= nextCutoff) throw new Error('History eligibility changed during observation');
-  if (revisions[0] !== finalRevisions[0] || revisions[1] !== finalRevisions[1]) throw new Error('History changed during observation');
+  if (revisions.some((revision, index) => revision !== finalRevisions[index])) throw new Error('History changed during observation');
   const hasMore = matched > entries.length, last = entries.at(-1);
   return { schema_version: 1, requests: entries, has_more: hasMore,
     next_cursor: hasMore && last ? Buffer.from(JSON.stringify({ activity_at: last.activity_at, request_id: last.request_id })).toString('base64url') : null };

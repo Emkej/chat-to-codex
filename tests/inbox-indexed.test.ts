@@ -8,6 +8,33 @@ import { CommandRequestService } from '../src/command-requests/service.js';
 import { makeTmpDir } from './helpers.js';
 
 describe('indexed inbox observations', () => {
+  it('yields and honors cancellation even when all cached pending entries are expired', async () => {
+    const state = makeTmpDir('inbox-catalog-cancel'), store = new CommandRequestStore(state);
+    const service = new CommandRequestService({store,resolveTarget:()=>{throw new Error('unused');}});
+    await service.initialize();
+    const stamp = new Date(Date.now() - 3600000).toISOString();
+    try {
+      for (let i=0;i<600;i++) store.create({id:`cr_${i.toString(16).padStart(24,'0')}`,kind:'command',status:'pending',workspaceId:'ws',argv:['echo'],cwd:'.',reason:'test',createdAt:stamp,expiresAt:stamp});
+      const controller = new AbortController();
+      const observed = service.observeInbox({signal:controller.signal});
+      setImmediate(() => controller.abort());
+      await expect(observed).rejects.toMatchObject({code:'WRITE_READ_UNAVAILABLE'});
+    } finally {await service.close();}
+  });
+  it('uses the broker catalog for counts and maintenance while rechecking selected sources', async () => {
+    const state = makeTmpDir('inbox-catalog'), store = new WriteRequestStore(state);
+    const stamp = new Date().toISOString(), expiresAt = new Date(Date.now() + 3600000).toISOString();
+    const service = new WriteRequestService({store,protectedRoots:[],resolveTarget:()=>{throw new Error('unused');}});
+    await service.initialize();
+    for (let i=0;i<110;i++) store.create({id:`wr_${i.toString(16).padStart(24,'0')}`,kind:'patch',status:'pending',workspaceId:'ws',approvalMode:'manual-local',files:[],preconditions:[],patch:'body',createdAt:stamp,expiresAt});
+    const scan = vi.spyOn(store,'visitObserved'), indexed = vi.spyOn(store,'visitHistory'), read = vi.spyOn(store,'getObserved');
+    const counts = await service.observePending();
+    expect(counts.counts.ws).toBe(110); expect(read).not.toHaveBeenCalled();
+    const page = await service.observePending('ws', 2);
+    expect(page.requests).toHaveLength(2); expect(page.overflow).toBe(true); expect(read).toHaveBeenCalledTimes(2);
+    expect((await service.observeInbox()).total_pending).toBe(110);
+    expect(scan).not.toHaveBeenCalled(); expect(indexed).not.toHaveBeenCalled();
+  });
   it('reads selected patch sources, falls back for invalid indexes and detects changes', async () => {
     const state = makeTmpDir('inbox-indexed-patch'), store = new WriteRequestStore(state);
     const id = `wr_${'a'.repeat(24)}`, stamp = new Date().toISOString(), expiresAt = new Date(Date.now() + 3600000).toISOString();
@@ -38,6 +65,12 @@ describe('indexed inbox observations', () => {
       expect((await service.observeInbox()).total_pending).toBe(1);
       expect(read).toHaveBeenCalledTimes(1);
       read.mockImplementation(async (key, signal, check) => { const record = await original(key, signal, check); return record && {...record,workspaceId:'changed'}; });
+      await expect(service.observeInbox()).rejects.toMatchObject({code:'INTERNAL_ERROR'});
+      read.mockImplementation(async (key, signal, check) => {
+        const record = await original(key, signal, check);
+        if (record) store.update({...record, reason:'changed concurrently'});
+        return record;
+      });
       await expect(service.observeInbox()).rejects.toMatchObject({code:'INTERNAL_ERROR'});
     } finally {await service.close();}
   });

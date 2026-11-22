@@ -41,3 +41,19 @@ With 8,000 small command records and warm WSL filesystem caches, rebuilding the 
 An isolated in-memory scaling probe performed 1,000 ten-row seeks, 1,000 updates and 1,000 removals at each size. At 1,000 / 8,000 / 64,000 records, seeks took **10.1 / 7.3 / 7.7 ms**, updates **40.5 / 42.8 / 46.7 ms**, and removals **7.1 / 10.4 / 13.5 ms**, respectively. These totals exclude JSON persistence and startup and are individual Node/WSL measurements.
 
 `pnpm exec vitest run --maxWorkers=1` passed **757 tests in 77 files**; `pnpm typecheck`, `pnpm build`, and `git diff --check` passed. Independent review covered ordered updates, time boundaries, pinned command recovery and fallback. The tests include the agreed external-change-on-rebuild behavior.
+
+## Third performance review follow-up
+
+On 2026-11-22, isolated synthetic WSL stores with warm caches measured the following individual runs:
+
+| Scenario | Before | After |
+| --- | ---: | ---: |
+| 3,000 terminal records, patch / command inbox | 956 / 969 ms | 0.42 / 0.12 ms |
+| 3,000 terminal commands, create / reject | 976 / 1,953 ms | 6.14 / 3.15 ms |
+| 250 retained 1 MiB patches, manager counts / concurrently queued receipt | 883 / 919 ms | 0.51 / 4.28 ms |
+| 20,000 terminal commands, first service initialization | 21,275 ms | 14,554 ms |
+| 3,000 patch records, patch-only history with unavailable command catalog | full fallback traversal | 0.47 ms |
+
+Startup still reads all authoritative command files and is therefore linear; the observed 20,000-record run is below the 20-second broker startup deadline, but larger stores or slower storage can still exceed it. Inbox and manager observations iterate pending metadata, not retained terminal records, and re-read selected sources. Large pending or cleanup sets yield every 256 entries. Fallbacks still perform validated scans and can be slower. These measurements exclude production traffic and are not latency guarantees.
+
+`pnpm exec vitest run --maxWorkers=1` passed **761 tests in 77 files**; `pnpm typecheck`, `pnpm build`, and `git diff --check` passed. Independent review found the initial synchronous pending traversal needed cancellation and event-loop yielding; the corrected path has a focused cancellation test. The two integration fixtures that previously wrote through separate stores now use the broker-owned writer, consistent with the accepted single-writer contract.

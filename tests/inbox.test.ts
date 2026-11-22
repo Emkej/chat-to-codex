@@ -145,6 +145,7 @@ describe('read-only global inbox', () => {
   });
   it('fails closed for corrupt records, stopped broker and a mismatched runtime', async () => {
     const { state, commands } = await fixture();
+    (broker!.commandRequests as any).catalog = undefined; // Exercise validated traversal fallback.
     fs.writeFileSync(path.join(commands.directory, id('cr', 1) + '.json'), '{}');
     await expect(readInbox()).rejects.toMatchObject({ code: 'INBOX_UNAVAILABLE' });
     const runtimeDir = path.join(state, 'runtime'), runtime = path.join(runtimeDir, fs.readdirSync(runtimeDir).find(x => x.endsWith('.json'))!);
@@ -260,6 +261,7 @@ describe('read-only global inbox', () => {
   });
   it('yields during command history traversal and can cancel without altering records', async () => {
     const { commands } = await fixture();
+    (broker!.commandRequests as any).catalog = undefined; // Exercise traversal and its cancellation.
     const out = 'x'.repeat(256 * 1024);
     for (let i = 0; i < 160; i++) {
       const base = command(i);
