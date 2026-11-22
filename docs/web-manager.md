@@ -1,8 +1,9 @@
-# Private web manager: local development
+# Private web manager
 
-CHANGE-015 is implemented and was verified with an isolated broker through the
-approved mini PC route, including Android patch approval. Production
-installation and acceptance remain pending. This document does not configure a proxy.
+CHANGE-015 is active in the production installation through the approved mini PC
+route. Android pairing and inbox access were confirmed on 2026-11-22; patch
+approval was verified separately using an isolated broker. This document does
+not configure a proxy.
 
 For a disposable local broker fixture, set both `C2C_WEB_ORIGIN` to the exact
 intended HTTPS origin and `C2C_WEB_PORT` to a free TCP port before starting that
@@ -19,15 +20,16 @@ and `c2c web revoke-all` invalidates all web sessions and any active pairing
 code. Neither command starts or recovers a broker. Web sessions use a separate
 Secure, HttpOnly, SameSite cookie and persist only secret hashes in owner-only
 C2C state. New sessions expire 30 days after pairing; existing sessions retain
-their original expiry. The browser's logout invalidates its current session. To disable the
-listener, stop the broker through its normal lifecycle, remove both variables
-from its startup environment, and start it again; a proxy must also be disabled
-or disconnected separately.
+their original expiry. The browser's logout invalidates its current session. To
+disable the listener, stop the broker through its normal lifecycle, remove all
+web variables from its startup environment, and start it again; a proxy must
+also be disabled or disconnected separately. For this installation, remove the
+web drop-in described below and reload systemd before restarting the unit.
 
 The broker mounts individual patch approve/reject routes only when the private
 SSH forward is configured and the write service is available. A listener without
-that forward remains read-only. The real private route has been checked with an
-isolated broker; production activation and final acceptance are still pending.
+that forward remains read-only. The real private route was checked with an
+isolated broker and is active for the selected production broker.
 Web command actions are outside this change. Inbox and detail requests use the
 existing broker-owned services, return an explicit unavailable state on
 incomplete reads, and do not start a stopped broker. See
@@ -41,6 +43,14 @@ a verified host key and a restricted identity authorized for the remote loopback
 port. Startup fails if forwarding cannot be established; losing the forward
 closes the web listener without reconnecting. These variables do not configure
 Caddy, DNS or the SSH identity and do not establish production acceptance.
+
+For this installation the user unit `c2c-broker.service` loads the web options
+from `~/.config/systemd/user/c2c-broker.service.d/c2c-web.conf`. Its launcher
+`~/.local/share/chat-to-codex/bin/c2c-entry` selects the production C2C home;
+use `c2c-entry web pair` or `c2c-entry web revoke-all` via that full path when
+the shell is not already configured for that installation. See the
+[production rollout record](verification/artifacts/change-015/production-rollout.md)
+for the preserved prior app and recovery steps.
 
 Review the full patch and target before confirming Approve or Reject. The
 existing write service rechecks the request and remains authoritative. If an

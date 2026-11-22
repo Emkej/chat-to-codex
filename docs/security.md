@@ -15,7 +15,7 @@ The experimental web manager uses a separate loopback listener and independent
 web sessions. Its configured private route has been checked with an isolated
 broker, including Android review and source filtering. Individual patch actions
 are available only with the configured private forward and writer service; the
-live installed broker has not yet been upgraded. Web command actions are not
+production broker uses the reviewed private route. Web command actions are not
 supported. See [the operator and gate notes](web-manager.md).
 
 ```

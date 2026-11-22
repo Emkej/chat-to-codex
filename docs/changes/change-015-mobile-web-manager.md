@@ -1,6 +1,6 @@
 # CHANGE-015: Private Mobile Web Manager for C2C
 
-- **Status:** Implemented and verified with an isolated broker; production activation remains separate
+- **Status:** Active in production; Android pairing and inbox confirmed
 - **Date:** 2026-11-22
 - **Project:** `chat-to-codex` (broker and management web); related but independent Windows Tauri GUI
 - **Number:** `015` (next available local CHANGE number verified on 2026-11-22)
@@ -41,7 +41,7 @@ Local `chat-to-codex` checkout inspected on 2026-11-22: `main` at `385e1c9`, no 
 
 ### Authorization-policy gate and deferred command actions
 
-**Patch approve/reject (S2) is authorized by the 2026-11-22 SPEC-002 amendment** after the S0/S1 private-network and security gates. Following private route and Android read-only checks, the local broker implementation enables these actions only with the configured private SSH forward and writer service; production activation and final acceptance remain pending. This does **not** grant approval to MCP/OAuth clients or expose `/admin` remotely.
+**Patch approve/reject (S2) is authorized by the 2026-11-22 SPEC-002 amendment** after the S0/S1 private-network and security gates. Following private route and Android checks, the production broker enables these actions only with the configured private SSH forward and writer service. This does **not** grant approval to MCP/OAuth clients or expose `/admin` remotely.
 
 **Command approve/reject is not authorized by this CHANGE.** SPEC-004 §9 explicitly forbids remote approval/rejection. Command requests remain read-only in the mobile UI; any later command action needs an explicit amendment to SPEC-004, with its own review and verification gate. Existing local CLI approval remains available.
 
@@ -145,7 +145,7 @@ Keep stages independent when possible. Do not start a new Windows UI implementat
 
 On 2026-11-22 the owner deferred network verification and requested local implementation to continue. This does not approve remote exposure or waive the S1 security and acceptance gates.
 
-The shared CHANGE-014 inbox was integrated into `main` as `d0f5467`. The private route and Android read-only review have been exercised with an isolated broker. Patch actions are wired for the configured private forward and are being verified with disposable data; the live broker has not been upgraded. Command actions remain unavailable.
+The shared CHANGE-014 inbox was integrated into `main` as `d0f5467`. The private route and Android patch approval were exercised with an isolated broker and disposable data. The production broker is upgraded and its Android inbox has been checked. Command actions remain unavailable.
 
 For an isolated local test, start a fresh broker with both `C2C_WEB_ORIGIN` (the exact HTTPS origin) and `C2C_WEB_PORT` (a free loopback port) set. With that broker already running, `c2c web pair` issues a one-time code and `c2c web revoke-all` invalidates all web sessions. Unset both variables and restart the broker to disable the listener. These settings alone do not establish or authorize a private HTTPS route; verify the network and proxy gates before exposing it to a phone.
 
@@ -153,8 +153,14 @@ For an isolated local test, start a fresh broker with both `C2C_WEB_ORIGIN` (the
 
 | Stage | State | Remaining work |
 | --- | --- | --- |
-| S0 | Completed for the verified private route | The approved mini PC Caddy, restricted SSH forward and AdGuard rewrite are configured; Android review, direct public probes and controlled real-peer allow/deny checks passed. The live broker is not yet upgraded. |
+| S0 | Completed for the verified private route | The approved mini PC Caddy, restricted SSH forward and AdGuard rewrite are configured; Android review, direct public probes and controlled real-peer allow/deny checks passed. |
 | S1 | Completed for the isolated broker | Private TLS, authentication, inbox, session restart/revocation and origin isolation passed through the real proxy; Android displayed the exact diff. A forged Host reaches no manager route but receives Caddy's empty 200 rather than an explicit edge 4xx; the management handler itself rejects it. Web-only per-file totals use the same bounded scan; the existing CLI response is unchanged. |
 | S2 | Completed for the isolated broker | SPEC-002 amendment approved; patch actions are wired for the private SSH forward. Automated real-proxy approve/reject and lost-response reconciliation passed; Android approval applied the synthetic `phone.txt` patch. |
 | S3 | Deferred | Command actions are not authorized. |
-| S4 | Completed locally | Operator documentation and implementation validation are recorded. Production activation and acceptance remain separate. |
+| S4 | Completed | Operator documentation, implementation validation and production rollout are recorded. |
+
+On 2026-11-22 the owner authorized production activation. The selected user
+service now runs the CHANGE-015 broker with its private SSH forward; the owner
+confirmed pairing and inbox access on Android. Production patch mutation was
+not exercised against real workspace data. See the
+[rollout record](../verification/artifacts/change-015/production-rollout.md).

@@ -230,8 +230,8 @@ c2c stop
 
 Use `--json` on non-interactive commands for tooling. `c2c manager` requires an interactive terminal.
 
-The private mobile web manager has been verified with an isolated broker;
-production activation remains separate. See [docs/web-manager.md](docs/web-manager.md).
+The private mobile web manager is active for the configured private route.
+See [docs/web-manager.md](docs/web-manager.md).
 
 `c2c inbox --json` reads the already running broker's global pending patch and
 command inbox across workspaces and worktrees. It never starts or repairs the
