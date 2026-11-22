@@ -12,7 +12,7 @@ export const html = `<!doctype html>
 
 export const css = `:root{font-family:system-ui,sans-serif;color:#edf0f3;background:#101419;color-scheme:dark}*{box-sizing:border-box}body{margin:0}main{max-width:900px;margin:auto;padding:1rem 1rem calc(1rem + env(safe-area-inset-bottom))}header,.row{display:flex;align-items:center;justify-content:space-between;gap:1rem}h1{font-size:1.2rem}h2{font-size:1.15rem}section{margin:1rem 0}button,input,select{font:inherit;min-height:44px;padding:.65rem;border-radius:.6rem;border:1px solid #46505b}button{background:#334437;color:#edf4e7;cursor:pointer}button:disabled{background:#303b34;color:#a5b2aa;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #b7db94;outline-offset:2px}input,select{max-width:100%;background:#1c222b}label{display:block;margin-bottom:.4rem}ul{padding:0;list-style:none}li{margin:.6rem 0}li button{width:100%;text-align:left;background:#171c23;color:#edf0f3;overflow-wrap:anywhere;white-space:pre-line;line-height:1.6}pre{background:#10151b;border:1px solid #38414b;border-radius:.4rem;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto}#detail{overflow-wrap:anywhere}#detail button{margin:.25rem}#detail-page>.row{position:sticky;top:0;background:#101419;padding:.5rem 0;z-index:1}main:has(#detail-page:not([hidden]))>header{display:none}#error{color:#f0aa9b;overflow-wrap:anywhere}[hidden]{display:none!important}`;
 
-export const cardCss = `.badge,.card-summary,.card-meta,.card-action{display:block}.badge{display:inline-block;color:#b7db94;background:#273a2d;border-radius:.3rem;padding:.2rem .5rem;font-size:.7rem;letter-spacing:.05em}.card-summary{font-weight:700;margin-top:.6rem}.card-meta{color:#aab5c1;font-size:.8rem;margin-top:.3rem}.card-action{color:#b7db94;font-weight:700;margin-top:.8rem}`;
+export const cardCss = `.badge,.card-summary,.card-meta,.card-action{display:block}.badge{display:inline-block;color:#b7db94;background:#273a2d;border-radius:.3rem;padding:.2rem .5rem;font-size:.7rem;letter-spacing:.05em}.card-summary{font-weight:700;margin-top:.6rem}.card-meta{color:#aab5c1;font-size:.8rem;margin-top:.3rem}.card-action{color:#b7db94;font-weight:700;margin-top:.8rem}.quick-reject{margin-top:.35rem;text-align:center;background:#332729;color:#f0aa9b;border-color:#604044}`;
 
 export const javascript = `"use strict";
 const escapeTerminalText = ${escapeTerminalText.toString()};
@@ -21,7 +21,8 @@ const pair = el("pair"), manager = el("manager"), logout = el("logout"), status 
 let active = false, canAct = false, running = false, queued = false, timer = null, controller = null, detailController = null, selectedCheck = null, detailVersion = 0, sessionEpoch = 0, selectedId = null, selectedPending = false;
 const uncertain = new Map();
 const inbox = el("inbox"), detailPage = el("detail-page");
-let inboxItems = [];
+let inboxItems = [], actionNotice = "";
+function canQuickReject(item) { return active && canAct && inboxItems.includes(item) && validItem(item) && item.kind === "patch" && Date.parse(item.expires_at) > Date.now() && !uncertain.has(item.request_id); }
 function renderList() {
   list.replaceChildren();
   for (const item of inboxItems.filter(item => el("kind-filter").value === "all" || item.kind === el("kind-filter").value)) {
@@ -34,7 +35,9 @@ function renderList() {
     const expiry = text("span", item.request_id + " · expires " + item.expires_at); expiry.className = "card-meta";
     const action = text("span", item.kind === "patch" ? "Review & Approve →" : "View details →"); action.className = "card-action";
     b.append(badge, summary, target, expiry, action);
-    b.addEventListener("click", () => openDetail(item.request_id)); li.append(b); list.append(li);
+    b.addEventListener("click", () => openDetail(item.request_id)); li.append(b);
+    if (item.kind === "patch" && canAct) { const reject = text("button", "Reject"); reject.className = "quick-reject"; reject.disabled = !canQuickReject(item); reject.addEventListener("click", () => act(item, "reject", true)); li.append(reject); }
+    list.append(li);
   }
 }
 el("kind-filter").addEventListener("change", renderList);
@@ -58,7 +61,7 @@ async function request(path, options = {}) {
   } catch (e) { if (timedOut) throw new Error("Request timed out."); throw e; }
   finally { clearTimeout(timeout); parent?.removeEventListener("abort", cancel); }
 }
-function showSession(on) { if (active !== on) sessionEpoch++; active = on; pair.hidden = on; manager.hidden = !on; logout.hidden = !on; if (!on) { closeDetail(); inboxItems = []; detailVersion++; selectedId = null; selectedPending = false; clearTimeout(timer); controller?.abort(); detailController?.abort(); selectedCheck?.abort(); uncertain.clear(); renderUnknown(); list.replaceChildren(); detail.replaceChildren(); } }
+function showSession(on) { if (active !== on) sessionEpoch++; active = on; pair.hidden = on; manager.hidden = !on; logout.hidden = !on; if (!on) { closeDetail(); inboxItems = []; actionNotice = ""; detailVersion++; selectedId = null; selectedPending = false; clearTimeout(timer); controller?.abort(); detailController?.abort(); selectedCheck?.abort(); uncertain.clear(); renderUnknown(); list.replaceChildren(); detail.replaceChildren(); } }
 function text(tag, value, preserveNewlines = false) { const n = document.createElement(tag); n.textContent = escapeTerminalText(String(value), preserveNewlines); return n; }
 function renderUnknown() { unknown.hidden = uncertain.size === 0; unknownList.replaceChildren(); for (const id of uncertain.keys()) { const li = document.createElement("li"), button = text("button", "Check unknown outcome · " + id); button.addEventListener("click", () => { enterDetail(); return reconcile(id); }); li.append(button); unknownList.append(li); } }
 async function reconcile(id) { const epoch = sessionEpoch, version = ++detailVersion; selectedId = id; selectedPending = false; detailController?.abort(); selectedCheck?.abort(); const current = new AbortController(); detailController = current; detail.replaceChildren(text("p", "Checking " + id + "…")); try { const receipt = await request("/inbox/" + encodeURIComponent(id) + "?receipt=true", {signal:current.signal}); if (!active || epoch !== sessionEpoch) return; const expected = uncertain.get(id); if (!expected || !validDetail(receipt, id) || receipt.kind !== "patch" || receipt.workspace_id !== expected.workspace_id || receipt.worktree_id !== expected.worktree_id) throw new Error("Invalid receipt."); if (receipt.status !== "pending") { uncertain.delete(id); renderUnknown(); } if (version !== detailVersion) return; detail.replaceChildren(text("h2", "Patch · " + id), text("p", "Observed: " + receipt.status)); if (receipt.status === "pending") detail.append(text("p", "Outcome remains unknown — actions are disabled for this session.")); } catch { if (active && epoch === sessionEpoch && version === detailVersion) detail.replaceChildren(text("p", "Outcome unknown — receipt unavailable for " + id)); } finally { if (detailController === current) detailController = null; } }
@@ -174,7 +177,7 @@ async function refresh() {
     const data = await request("/inbox", {signal:controller.signal});
     if (!active || epoch !== sessionEpoch) return;
     if (!validInbox(data)) throw new Error("Incomplete inbox.");
-    inboxItems = data.requests; status.textContent = data.total_pending === 0 ? "No pending requests." : data.total_pending + " pending" + (data.overflow ? " — showing first 100." : "."); renderList();
+    inboxItems = data.requests; status.textContent = (actionNotice ? actionNotice + " " : "") + (data.total_pending === 0 ? "No pending requests." : data.total_pending + " pending" + (data.overflow ? " — showing first 100." : ".")); actionNotice = ""; renderList();
     if (selectedId && selectedPending && !uncertain.has(selectedId) && !data.requests.some(item => item.request_id === selectedId)) void checkSelected(selectedId);
   } catch (e) { if (active && epoch === sessionEpoch && e.name !== "AbortError") { inboxItems = []; list.replaceChildren(); detailVersion++; selectedId = null; selectedPending = false; detailController?.abort(); selectedCheck?.abort(); detail.replaceChildren(); status.textContent = "Inbox unavailable. " + e.message; } }
   finally { running = false; controller = null; if (active && !document.hidden) { if (queued) { queued = false; void refresh(); } else timer = setTimeout(refresh, 10000); } }
@@ -193,11 +196,13 @@ async function showDetail(id) {
   } catch (e) { if (version === detailVersion && e.name !== "AbortError") detail.replaceChildren(text("p", "Request unavailable. " + e.message)); }
   finally { if (detailController === current) detailController = null; }
 }
-async function act(r, action) {
-  if (!confirm(escapeTerminalText(action.toUpperCase() + " patch " + r.request_id + " for " + r.workspace_id + (r.worktree_id ? " / " + r.worktree_id : "") + "?"))) return;
+async function act(r, action, fromInbox = false) {
+  if (uncertain.has(r.request_id) || (fromInbox ? action !== "reject" || !canQuickReject(r) : !selectedPending || selectedId !== r.request_id)) return;
+  if (!confirm(escapeTerminalText(action.toUpperCase() + " patch " + r.request_id + " for " + r.workspace_id + (r.worktree_id ? " / " + r.worktree_id : "") + "?" + (fromInbox ? " The diff has not been reviewed." : "")))) return;
+  if (uncertain.has(r.request_id) || (fromInbox && !canQuickReject(r))) return;
   const epoch = sessionEpoch, version = detailVersion;
-  selectedPending = false; uncertain.set(r.request_id, {workspace_id:r.workspace_id, worktree_id:r.worktree_id}); renderUnknown(); detail.querySelectorAll("button").forEach(b => { b.disabled = true; });
-  try { const attempt_id = crypto.randomUUID(); const receipt = await request("/patch/" + encodeURIComponent(r.request_id) + "/" + action, {method:"POST", headers, body:JSON.stringify({attempt_id})}); if (!active || epoch !== sessionEpoch) return; if (!validDetail(receipt, r.request_id) || receipt.kind !== "patch" || receipt.workspace_id !== r.workspace_id || receipt.worktree_id !== r.worktree_id || receipt.status !== (action === "approve" ? "applied" : "rejected")) throw new Error("Invalid receipt."); uncertain.delete(r.request_id); renderUnknown(); if (version === detailVersion) { detail.replaceChildren(text("h2", "Patch · " + r.request_id), text("p", "Receipt: " + receipt.status)); detail.scrollIntoView({block:"start"}); } }
+  selectedPending = false; uncertain.set(r.request_id, {workspace_id:r.workspace_id, worktree_id:r.worktree_id}); renderUnknown(); renderList(); detail.querySelectorAll("button").forEach(b => { b.disabled = true; });
+  try { const attempt_id = crypto.randomUUID(); const receipt = await request("/patch/" + encodeURIComponent(r.request_id) + "/" + action, {method:"POST", headers, body:JSON.stringify({attempt_id})}); if (!active || epoch !== sessionEpoch) return; if (!validDetail(receipt, r.request_id) || receipt.kind !== "patch" || receipt.workspace_id !== r.workspace_id || receipt.worktree_id !== r.worktree_id || receipt.status !== (action === "approve" ? "applied" : "rejected")) throw new Error("Invalid receipt."); uncertain.delete(r.request_id); renderUnknown(); actionNotice = "Patch " + r.request_id + ": " + receipt.status + "."; if (version === detailVersion && detailOpen) history.back(); }
   catch { if (!active || epoch !== sessionEpoch) return; if (version === detailVersion) detail.append(text("p", "Outcome unknown — checking the same request.")); try { const receipt = await request("/inbox/" + encodeURIComponent(r.request_id) + "?receipt=true"); if (!active || epoch !== sessionEpoch) return; if (!validDetail(receipt, r.request_id) || receipt.kind !== "patch" || receipt.workspace_id !== r.workspace_id || receipt.worktree_id !== r.worktree_id) throw new Error("Invalid receipt."); if (receipt.status !== "pending") { uncertain.delete(r.request_id); renderUnknown(); } if (version === detailVersion) detail.append(text("p", "Observed: " + receipt.status)); } catch { if (epoch === sessionEpoch && version === detailVersion) detail.append(text("p", "Receipt unavailable.")); } }
   if (active && epoch === sessionEpoch) void refresh();
 }

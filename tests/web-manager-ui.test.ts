@@ -26,7 +26,7 @@ const response = (body: unknown, status = 200) => ({ ok: status >= 200 && status
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
 const fullPatch = (id: string, overrides: Record<string, unknown> = {}) => ({ kind: "patch", request_id: id, status: "pending", workspace_id: "ws", created_at: "2026-01-01T00:00:00Z", expires_at: "2026-01-01T01:00:00Z", files: [{ path: "file", action: "update", additions: 1, deletions: 0 }], file_lines: [0], diff: "--- a/file\n+++ b/file\n@@ -0,0 +1 @@\n+test\n", ...overrides });
 
-function setup(fetch: ReturnType<typeof vi.fn>, captureDocument?: (document: { hidden: boolean; fire(name: string): void }) => void, clock?: { setTimeout(fn: () => void, delay: number): number; clearTimeout(id: number): void }) {
+function setup(fetch: ReturnType<typeof vi.fn>, captureDocument?: (document: { hidden: boolean; fire(name: string): void }) => void, clock?: { setTimeout(fn: () => void, delay: number): number; clearTimeout(id: number): void }, confirm = () => true) {
   const elements = Object.fromEntries(["pair", "manager", "logout", "status", "list", "detail", "error", "pair-form", "code", "refresh", "unknown", "unknown-list", "retry", "inbox", "detail-page", "back", "kind-filter"].map(id => [id, new Element()]));
   elements["kind-filter"].value = "all";
   const listeners = new Map<string, () => void>();
@@ -35,11 +35,56 @@ function setup(fetch: ReturnType<typeof vi.fn>, captureDocument?: (document: { h
   const windowListeners = new Map<string, () => void>();
   const window = { scrollY: 0, scrollTo: vi.fn(), addEventListener: (name: string, handler: () => void) => windowListeners.set(name, handler) };
   const history = { pushState: vi.fn(), back: () => windowListeners.get("popstate")?.() };
-  vm.runInNewContext(javascript, { document, window, history, location: { pathname: "/" }, fetch, AbortController, setTimeout: clock?.setTimeout ?? vi.fn(() => 1), clearTimeout: clock?.clearTimeout ?? vi.fn(), crypto: { randomUUID: () => "test" }, confirm: () => true });
+  vm.runInNewContext(javascript, { document, window, history, location: { pathname: "/" }, fetch, AbortController, setTimeout: clock?.setTimeout ?? vi.fn(() => 1), clearTimeout: clock?.clearTimeout ?? vi.fn(), crypto: { randomUUID: () => "test" }, confirm });
   return elements;
 }
 
 describe("web manager browser lifecycle", () => {
+  it("confirms an unreviewed inbox rejection without fetching the diff", async () => {
+    const id = "wr_" + "a".repeat(24);
+    const item = { kind: "patch", status: "pending", request_id: id, workspace_id: "ws", worktree_id: "tree", created_at: "2026-01-01T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", summary: { file_count: 0, files: [] } };
+    const fetch = vi.fn((url: string) => Promise.resolve(url === "/session" ? response({ patch_actions: true }) : url === "/inbox" ? response({ schema_version: 1, state: "ok", total_pending: 1, overflow: false, requests: [item] }) : response(fullPatch(id, { worktree_id: "tree", status: "rejected", resolved_at: "2026-01-01T00:30:00Z" }))));
+    const confirm = vi.fn((_message: string) => true);
+    const elements = setup(fetch, undefined, undefined, confirm);
+    await flush();
+    await elements.list.children[0].children[1].fire("click");
+    expect(confirm.mock.calls[0][0]).toContain(id);
+    expect(confirm.mock.calls[0][0]).toContain("ws / tree");
+    expect(confirm.mock.calls[0][0]).toContain("diff has not been reviewed");
+    expect(fetch.mock.calls.filter(([url]) => url === `/inbox/${id}`)).toHaveLength(0);
+    expect(fetch.mock.calls.filter(([url]) => url === `/patch/${id}/reject`)).toHaveLength(1);
+  });
+
+  it("never dispatches a cancelled or expired inbox rejection", async () => {
+    const id = "wr_" + "a".repeat(24);
+    const item = { kind: "patch", status: "pending", request_id: id, workspace_id: "ws", created_at: "2026-01-01T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", summary: { file_count: 0, files: [] } };
+    const fetch = vi.fn((url: string) => Promise.resolve(url === "/session" ? response({ patch_actions: true }) : response({ schema_version: 1, state: "ok", total_pending: 1, overflow: false, requests: [item] })));
+    const elements = setup(fetch, undefined, undefined, () => false);
+    await flush();
+    await elements.list.children[0].children[1].fire("click");
+    item.expires_at = "2020-01-01T00:00:00Z";
+    await elements.list.children[0].children[1].fire("click");
+    expect(fetch.mock.calls.filter(([url]) => url.startsWith("/patch/"))).toHaveLength(0);
+  });
+
+  it("does not repeat an inbox rejection when its response is lost", async () => {
+    const id = "wr_" + "a".repeat(24);
+    const item = { kind: "patch", status: "pending", request_id: id, workspace_id: "ws", created_at: "2026-01-01T00:00:00Z", expires_at: "2099-01-01T00:00:00Z", summary: { file_count: 0, files: [] } };
+    const fetch = vi.fn((url: string) => {
+      if (url === "/session") return Promise.resolve(response({ patch_actions: true }));
+      if (url === "/inbox") return Promise.resolve(response({ schema_version: 1, state: "ok", total_pending: 1, overflow: false, requests: [item] }));
+      if (url.startsWith("/patch/")) return Promise.reject(new Error("lost response"));
+      return Promise.resolve(response(fullPatch(id, { diff: undefined, file_lines: undefined })));
+    });
+    const elements = setup(fetch);
+    await flush();
+    const reject = elements.list.children[0].children[1];
+    await reject.fire("click");
+    await reject.fire("click");
+    expect(elements.unknown.hidden).toBe(false);
+    expect(fetch.mock.calls.filter(([url]) => url === `/patch/${id}/reject`)).toHaveLength(1);
+    expect(fetch.mock.calls.filter(([url]) => url === `/inbox/${id}?receipt=true`)).toHaveLength(1);
+  });
   it("returns from detail to the inbox using the back control", async () => {
     const id = "wr_" + "a".repeat(24);
     const item = { kind: "patch", status: "pending", request_id: id, workspace_id: "ws", created_at: "2026-01-01T00:00:00Z", expires_at: "2026-01-01T01:00:00Z", summary: { file_count: 0, files: [] } };
@@ -70,8 +115,8 @@ describe("web manager browser lifecycle", () => {
     await elements.detail.querySelectorAll().find(button => button.textContent === "Approve")!.fire("click");
     await flush();
     expect(elements.list.children).toHaveLength(0);
-    expect(elements.detail.children.map(child => child.textContent)).toEqual(["Patch · " + id, "Receipt: applied"]);
-    expect(elements.detail.scrollIntoView).toHaveBeenCalledOnce();
+    expect(elements.inbox.hidden).toBe(false);
+    expect(elements.status.textContent).toContain("applied");
   });
   it("cancels the previous detail on selection and the current detail on logout", async () => {
     const signals: AbortSignal[] = [];
