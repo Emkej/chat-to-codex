@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startBroker, type Broker } from '../src/broker/server.js';
 import { readInbox } from '../src/cli/inbox.js';
+import { createDesktopTestRequest } from '../src/cli/desktop-test-request.js';
 import { WriteRequestStore, terminalRecord } from '../src/write-requests/store.js';
 import type { WriteRequestRecord } from '../src/write-requests/types.js';
 import { CommandRequestStore } from '../src/command-requests/store.js';
@@ -46,6 +47,30 @@ function command(i: number, expiresAt = date(3600000)) {
 }
 
 describe('read-only global inbox', () => {
+  it('creates isolated test patches for the verified installation without applying them', async () => {
+    const { state } = await fixture();
+    const installation = broker!.installation.installationId;
+    const root = path.join('/tmp', `c2c-desktop-test-${installation}`);
+    try {
+      await expect(createDesktopTestRequest('c2c_inst_0000000000000000000000')).rejects.toThrow();
+      expect(fs.existsSync(root)).toBe(false);
+      const first = await createDesktopTestRequest(installation);
+      const second = await createDesktopTestRequest(installation);
+      const run = promisify(execFile);
+      const command = await run(process.execPath, ['--import', 'tsx', path.resolve('src/cli/index.ts'), 'desktop-test-request', '--expected-installation', installation, '--json'], {env: {...process.env, C2C_STATE_DIR: state}});
+      const created = JSON.parse(command.stdout);
+      expect(created).toMatchObject({schema_version: 1, state: 'created'});
+      expect(created.request_id).toMatch(/^wr_[a-f0-9]{24}$/);
+      expect(first).not.toBe(second);
+      const inbox = await readInbox() as any;
+      expect(inbox.requests.filter((item: any) => item.request_id === first || item.request_id === second)).toHaveLength(2);
+      const detail = (await readInbox({id: first, diff: true}) as any).request;
+      expect(detail.status).toBe('pending');
+      expect(detail.diff).toContain('This is a C2C desktop test request.');
+      expect(fs.readdirSync(root)).toEqual([]);
+      expect(broker!.registry.list().filter(item => item.canonicalRoot === root)).toHaveLength(1);
+    } finally { fs.rmSync(root, {recursive: true, force: true}); }
+  }, 15000);
   it('rejects a different installation before observations or actions', async () => {
     const { state } = await fixture();
     const root = makeTmpDir('identity-target');
