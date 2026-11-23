@@ -98,6 +98,31 @@ Record the observed read, write, network, authentication and environment boundar
 
 ## 9. Open decisions and boundaries
 
+### Mixed CLI compatibility (owner-authorized follow-up)
+
+The GUI requests an optional coverage field in the same CLI snapshot response
+before presenting a total pending count or unread badge. Older clients keep the
+existing response shape unless they explicitly request the field. If the CLI
+does not support the option, GUI retries the existing read with unverified
+coverage. An unsupported, failed or invalid observation is not proof of an old
+version or an empty inbox. GUI IPC marks the snapshot accordingly; it must show
+the limitation and hide the total and badge until coverage is verified. Patch
+and command requests remain available through the existing snapshot.
+
+| CLI / broker | Expected behavior |
+| --- | --- |
+| Coverage-option-aware CLI / agent-aware broker | Agent coverage is verified in the snapshot; agent, patch and command inbox and mixed history are available. |
+| Earlier agent-aware CLI (`a94301e`) / agent-aware broker | CLI returns agent data, but does not support the coverage option; the GUI conservatively warns that coverage is unverified. Mixed history remains available. |
+| Older CLI / agent-aware broker | Probe is unverified; agent inbox may be omitted and mixed history can be unavailable. The GUI warns; separate patch or command history filters remain available. |
+| Coverage-option-aware CLI / older broker | Coverage is unverified; the GUI warns and does not claim agent coverage. Existing patch and command operations retain their prior behavior. |
+| Probe or broker failure | GUI does not infer a version from an error. An otherwise readable inbox is explicitly incomplete; invalid or unavailable history is not represented as empty. |
+
+No separately fetched history pages are merged: the existing protocol has no
+shared snapshot token for such a merge. This is a degraded, explicit legacy
+fallback, not support for viewing agent tasks through an older CLI. Full mixed
+history requires an agent-aware CLI and broker. Existing broker history
+responses and old CLI behavior are unchanged, including for `a94301e` clients.
+
 - **Approval policy (decided):** each agent turn requires explicit local approval. Unattended starts and remote/mobile approvals remain out of scope.
 - **Desktop interoperability is a POC outcome, not an assumption:** record whether the user can discover and continue a completed externally created thread in the separate Codex Desktop app. This does **not** defer the required Windows C2C GUI integration.
 - Windows-native execution, remotely triggered approval, mobile approval, interactive permission escalation, a scheduler, parallel C2C agent turns and automatic worktree creation are out of scope. The explicitly reviewed Windows GUI Approve/Reject flow **is** mandatory for MVP.

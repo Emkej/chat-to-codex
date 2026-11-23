@@ -56,6 +56,11 @@ describe('read-only global inbox', () => {
     const workspaceId = broker!.registry.register({ root }).id;
     const request = broker!.agentRequests!.create({ workspaceId, prompt: 'synthetic private prompt', model: 'gpt-6-luna', effort: 'low' });
     const inbox = await readInbox() as any;
+    expect(inbox).not.toHaveProperty('agent_coverage_verified');
+    expect(await readInbox({ includeAgentCoverage: true })).toMatchObject({ agent_coverage_verified: true });
+    const run = promisify(execFile);
+    const cli = await run(process.execPath, ['--import', 'tsx', path.resolve('src/cli/index.ts'), 'inbox', '--include-agent-coverage', '--json']);
+    expect(JSON.parse(cli.stdout)).toMatchObject({ agent_coverage_verified: true });
     expect(inbox.requests).toContainEqual(expect.objectContaining({ kind: 'agent', request_id: request.id, summary: { agent: true } }));
     expect(JSON.stringify(inbox)).not.toContain('synthetic private prompt');
     const detail = (await readInbox({ id: request.id }) as any).request;

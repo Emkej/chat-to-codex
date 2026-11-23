@@ -75,7 +75,7 @@ export async function verifyObservedRuntime(runtime: RuntimeState, signal: Abort
   return info.agentInbox === true;
 }
 
-export async function readInbox(options: { id?: string; diff?: boolean; statusOnly?: boolean; expectedInstallation?: string; signal?: AbortSignal; timeoutMs?: number; serialize?: boolean } = {}): Promise<unknown> {
+export async function readInbox(options: { id?: string; diff?: boolean; statusOnly?: boolean; includeAgentCoverage?: boolean; expectedInstallation?: string; signal?: AbortSignal; timeoutMs?: number; serialize?: boolean } = {}): Promise<unknown> {
   const startedAt = Date.now();
   if ((options.diff && !options.id?.startsWith('wr_')) || (options.statusOnly && (!options.id?.startsWith('ar_') || options.diff)) || (options.id !== undefined && !/^(wr|cr|ar)_[a-f0-9]{24}$/.test(options.id))) throw new InboxError('INBOX_INVALID_ARGUMENT', 'Use a valid request ID; --diff requires a patch ID.');
   const runtime = observedRuntime();
@@ -133,7 +133,7 @@ export async function readInbox(options: { id?: string; diff?: boolean; statusOn
     const requests = [...patches.requests, ...commands.requests, ...(agents?.requests ?? [])].sort((a, b) => compareInbox(a as InboxItem, b as InboxItem)).slice(0, 100);
     const expiries = [patches.next_expiry_at, commands.next_expiry_at, agents?.next_expiry_at ?? null].filter((x): x is string => x !== null).sort((a,b) => Date.parse(a) - Date.parse(b));
     if (Date.now() >= deadline) throw new InboxError('INBOX_TIMEOUT', 'Inbox observation exceeded its deadline.');
-    return finish({ schema_version: 1, state: 'ok', captured_at: new Date(startedAt).toISOString(), total_pending: total, requests, overflow: total > 100, next_expiry_at: expiries[0] ?? null });
+    return finish({ schema_version: 1, state: 'ok', captured_at: new Date(startedAt).toISOString(), total_pending: total, requests, overflow: total > 100, next_expiry_at: expiries[0] ?? null, ...(options.includeAgentCoverage ? { agent_coverage_verified: hasAgents } : {}) });
   } catch (error) {
     if (error instanceof InboxError) throw error;
     if (controller.signal.aborted) throw new InboxError(controller.signal.reason === 'cancelled' ? 'INBOX_CANCELLED' : 'INBOX_TIMEOUT', 'Inbox observation was cancelled or timed out.');
@@ -142,11 +142,12 @@ export async function readInbox(options: { id?: string; diff?: boolean; statusOn
 }
 
 export function registerInboxCommand(program: Command): void {
-  program.command('inbox').description('Read the global inbox from the running broker').option('--id <request-id>', 'inspect one request').option('--diff', 'include a patch diff').option('--history', 'read local request history').option('--output', 'include retained command output').option('--kind <kind>', 'filter history by kind').option('--workspace <id>', 'filter history by workspace').option('--failures', 'filter history to failures').option('--limit <count>', 'history page size').option('--cursor <cursor>', 'history page cursor').option('--expected-installation <id>', 'require the selected installation').option('--json', 'machine-readable output').action(async (options: { id?: string; diff?: boolean; history?: boolean; output?: boolean; kind?: string; workspace?: string; failures?: boolean; limit?: string; cursor?: string; expectedInstallation?: string; json?: boolean }) => {
+  program.command('inbox').description('Read the global inbox from the running broker').option('--id <request-id>', 'inspect one request').option('--diff', 'include a patch diff').option('--history', 'read local request history').option('--output', 'include retained command output').option('--kind <kind>', 'filter history by kind').option('--workspace <id>', 'filter history by workspace').option('--failures', 'filter history to failures').option('--limit <count>', 'history page size').option('--cursor <cursor>', 'history page cursor').option('--expected-installation <id>', 'require the selected installation').option('--include-agent-coverage', 'include agent inbox coverage').option('--json', 'machine-readable output').action(async (options: { id?: string; diff?: boolean; history?: boolean; output?: boolean; kind?: string; workspace?: string; failures?: boolean; limit?: string; cursor?: string; expectedInstallation?: string; includeAgentCoverage?: boolean; json?: boolean }) => {
     const controller = new AbortController(), cancel = () => controller.abort();
     process.once('SIGINT', cancel); process.once('SIGTERM', cancel);
     try {
       if (!options.json) throw new InboxError('INBOX_INVALID_ARGUMENT', 'The inbox command requires --json.');
+      if (options.includeAgentCoverage && (options.history || options.id)) throw new InboxError('INBOX_INVALID_ARGUMENT', 'Agent coverage requires an inbox snapshot.');
       if (!options.history && (options.output || options.kind || options.workspace || options.failures || options.limit || options.cursor)) throw new InboxError('INBOX_INVALID_ARGUMENT', 'History options require --history.');
       const result = options.history ? await readHistory({ ...options, signal: controller.signal }) : await readInbox({ ...options, signal: controller.signal, serialize: true });
       process.stdout.write(String(result) + '\n');
