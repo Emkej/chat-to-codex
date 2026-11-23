@@ -31,6 +31,8 @@ export interface CommandRecord {
   resolutionCode?: string;
   leader?: LinuxProcessIdentity;
   result?: CommandResult;
+  reservationRoot?: string;
+  recoveryBlocked?: boolean;
 }
 export class CommandRequestError extends Error {
   constructor(public readonly code: string, message: string) {

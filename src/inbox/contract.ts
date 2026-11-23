@@ -1,10 +1,11 @@
 import type { CommandRecord } from '../command-requests/types.js';
 import type { WriteRequestRecord } from '../write-requests/types.js';
+import type { AgentMetadata } from '../agent-requests/store.js';
 
 export interface InboxItem {
-  kind: 'patch' | 'command'; request_id: string; status: 'pending'; workspace_id: string;
+  kind: 'patch' | 'command' | 'agent'; request_id: string; status: 'pending'; workspace_id: string;
   worktree_id?: string; created_at: string; expires_at: string;
-  summary: { file_count: number; files?: Array<{ path: string; additions: number; deletions: number }> } | { executable: string; reason: string };
+  summary: { file_count: number; files?: Array<{ path: string; additions: number; deletions: number }> } | { executable: string; reason: string } | { agent: true };
 }
 export interface InboxPage { total_pending: number; next_expiry_at: string | null; requests: InboxItem[] }
 export function compareInbox(a: InboxItem, b: InboxItem): number {
@@ -29,5 +30,9 @@ export function commandInboxItem(r: CommandRecord): InboxItem {
   return { kind: 'command', request_id: r.id, status: 'pending', workspace_id: r.workspaceId,
     ...(r.worktreeId ? { worktree_id: r.worktreeId } : {}), created_at: r.createdAt, expires_at: r.expiresAt,
     summary: { executable: r.argv[0].slice(0, 256), reason: r.reason } };
+}
+export function agentInboxItem(r: AgentMetadata): InboxItem {
+  return { kind: 'agent', request_id: r.id, status: 'pending', workspace_id: r.workspaceId,
+    ...(r.worktreeId ? { worktree_id: r.worktreeId } : {}), created_at: r.createdAt, expires_at: r.expiresAt, summary: { agent: true } };
 }
 export function emptyInboxPage(): InboxPage { return { total_pending: 0, next_expiry_at: null, requests: [] }; }

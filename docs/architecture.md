@@ -53,9 +53,10 @@
 | Module | Responsibility |
 | --- | --- |
 | `bridge/` | Express app assembly, loopback-only listener, port fallback, runtime state, admin API |
-| `mcp/` | Broker McpServer with 14 scoped readers, two patch proposal/two receipt tools, and the separately scoped command request/receipt pair when initialized; legacy bridge remains at 9 readers. Stateless Streamable HTTP transport (fresh server per request, JSON responses) |
+| `mcp/` | Broker McpServer with scoped readers, patch proposals and receipts, separately scoped command tools, and `agent.task` tools; legacy bridge remains read-only. Stateless Streamable HTTP transport (fresh server per request, JSON responses) |
 | `write-requests/` | Exact unified-text patch preparation, protected-path/precondition checks, broker lifecycle serialization, staging/rollback, and terminal receipt persistence |
 | `command-requests/` | Separate command store, observational receipts, serialized one-attempt lifecycle, exact argv runner, bounded capture and pidfd-safe interruption/recovery |
+| `agent-requests/` | Locally approved Codex App Server turns, durable lifecycle and native thread mapping, conservative recovery, bounded summaries and retention |
 | `auth/` | OAuth 2.1 authorization server: discovery metadata (RFC 8414 + Protected Resource Metadata), dynamic client registration (RFC 7591), authorization-code + PKCE (S256 only), refresh rotation, revocation (RFC 7009). Opaque tokens stored as SHA-256 hashes |
 | `pairing/` | PairingCode lifecycle: CSPRNG generation, TTL, attempt limits, IP rate limit, one-time use |
 | `workspace/` | Canonical-path containment (realpath of deepest existing ancestor), sensitive-file policy, `.c2cignore`, paginated read/list, ripgrep search with Node fallback, git status/diff with pagination |
@@ -162,7 +163,22 @@ in to original patch or retained command tails; watch messages remain body-free.
 Patch and command startup and lifecycle operations clean aged records lazily;
 idle/stopped brokers can retain files indefinitely. Command initialization
 failure omits this capability while keeping patch tools and unrelated reads
-available.
+available; agent starts also fail closed until command recovery succeeds.
+
+**Agent turns (CHANGE-019)**: `agent.task` is a separate non-default scope for
+model discovery, proposing a turn, reading its bounded status/result and
+interrupting an already authorized turn. Proposal creation starts no process.
+Every turn needs a fresh local review of the complete immutable prompt, target,
+model, effort, sandbox and warning. The broker claims the request and target
+before launching a local stdio App Server, records the native thread ID before
+starting a turn, and never automatically retries an ambiguous start. Unknown
+turns retain their reservation until locally verified inactive. Agent terminal
+records become ineligible 30 days after the latest resolution in their native
+thread group; the running broker schedules deletion and retries failures, while
+active records are retained. Deletion cannot run while the broker is stopped. The Inbox
+watch carries invalidations only. Desktop notification buttons remain limited
+to patches and commands. See [CHANGE-019](changes/change-019-codex-app-server-task-runner.md)
+and [the overlap boundary](adr/agent-command-overlap-boundary.md).
 
 The broker starter treats its default 20-second deadline as an idle limit while
 the spawned broker reports completed recovery work over its private IPC channel.

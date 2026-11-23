@@ -89,7 +89,9 @@ describe("broker tool surface", () => {
     const { tools } = await client.listTools();
     const names = tools.map((tool) => tool.name).sort();
     expect(names).toEqual([
+      "agent_models",
       "execution_summary",
+      "get_agent_task",
       "get_command_request",
       "get_write_request",
       "git_browse",
@@ -98,11 +100,13 @@ describe("broker tool surface", () => {
       "git_history",
       "git_search",
       "git_status",
+      "interrupt_agent_task",
       "list_branches",
       "list_directory",
       "list_workspaces",
       "list_worktrees",
       "list_write_requests",
+      "propose_agent_task",
       "propose_patch",
       "propose_text_edits",
       "read_file",
@@ -112,7 +116,7 @@ describe("broker tool surface", () => {
       "test_status",
       "workspace_info",
     ]);
-    for (const tool of tools.filter((item) => !["propose_patch", "propose_text_edits", "request_command"].includes(item.name))) {
+    for (const tool of tools.filter((item) => !["propose_patch", "propose_text_edits", "request_command", "propose_agent_task", "interrupt_agent_task"].includes(item.name))) {
       expect(tool.annotations?.readOnlyHint).toBe(true);
     }
     expect(tools.find((tool) => tool.name === "propose_patch")?.annotations).toMatchObject({

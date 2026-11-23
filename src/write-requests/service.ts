@@ -5,6 +5,7 @@ import { HistoryCatalog } from "../inbox/history-catalog.js";
 import { compact } from "../inbox/history-cache.js";
 import type { RecordType } from "../inbox/history.js";
 import { LifecycleMutex } from "./lifecycle-mutex.js";
+import type { TargetReservations } from "../broker/target-reservations.js";
 import { WriteReadBudget } from "./read-budget.js";
 import { observePending, observeRequest, type WriteObservationOptions, type PendingObservation } from "./observation.js";
 import { Workspace, WorkspaceError } from "../workspace/manager.js";
@@ -43,6 +44,7 @@ export interface WriteRequestServiceOptions {
   now?: () => number;
   newId?: () => string;
   applyHooks?: ApplyHooks;
+  reservations?: TargetReservations;
 }
 
 export interface ListWriteRequestsOptions {
@@ -122,6 +124,7 @@ export class WriteRequestService {
   private readonly now: () => number;
   private readonly newId: () => string;
   private readonly applyHooks?: ApplyHooks;
+  private readonly reservations?: TargetReservations;
 
   constructor(options: WriteRequestServiceOptions) {
     this.store = options.store;
@@ -130,6 +133,7 @@ export class WriteRequestService {
     this.now = options.now ?? Date.now;
     this.newId = options.newId ?? requestId;
     this.applyHooks = options.applyHooks;
+    this.reservations = options.reservations;
   }
 
   /** Reconcile expired requests and prune aged receipts before the broker serves reads. */
@@ -173,9 +177,14 @@ export class WriteRequestService {
         throw new WriteRequestError("WRITE_REQUEST_NOT_PENDING", "Write request is no longer pending.");
       }
 
+      let target: ResolvedWriteTarget;
+      try {
+        target = await this.resolve(request.workspaceId, request.worktreeId);
+      } catch (error) { return this.persistStale(request, error); }
+      const release = this.reserve(target.workspace.root);
+      try {
       let prepared: PreparedPatch;
       try {
-        const target = await this.resolve(request.workspaceId, request.worktreeId);
         prepared = preparePatch(target.workspace, request.patch!, this.protectedRoots);
         if (!samePreparation(request, prepared)) throw new WriteRequestError("WRITE_STALE", "A patch precondition changed.");
       } catch (error) {
@@ -204,6 +213,7 @@ export class WriteRequestService {
       }
       await transaction.cleanup();
       return toReceipt(applied);
+      } finally { release(); }
     });
   }
 
@@ -228,9 +238,18 @@ export class WriteRequestService {
     const base = initialRecord(this.newId(), target, "host-confirmed", prepared, this.now());
     return this.mutex.run(async () => {
       this.assertWritable();
+      let resolved: ResolvedWriteTarget;
+      try {
+        resolved = await this.resolve(input.workspaceId, input.worktreeId);
+      } catch (error) {
+        const stale = hostReceipt(base, "stale", this.now(), this.underlyingCode(error));
+        this.store.create(stale);
+        throw new WriteRequestError("WRITE_STALE", "Patch target changed before commit.");
+      }
+      const release = this.reserve(resolved.workspace.root);
+      try {
       let current: PreparedPatch;
       try {
-        const resolved = await this.resolve(input.workspaceId, input.worktreeId);
         current = preparePatch(resolved.workspace, input.patch, this.protectedRoots);
         if (!samePreparation(base, current)) throw new WriteRequestError("WRITE_STALE", "A patch precondition changed.");
       } catch (error) {
@@ -261,6 +280,7 @@ export class WriteRequestService {
       }
       await transaction.cleanup();
       return toReceipt(applied);
+      } finally { release(); }
     });
   }
 
@@ -404,6 +424,13 @@ export class WriteRequestService {
     if (this.blockedByRollback) {
       throw new WriteRequestError("WRITE_ROLLBACK_FAILED", "Broker writes are blocked after an unresolved rollback.");
     }
+  }
+
+  private reserve(target: string): () => void {
+    if (!this.reservations) return () => {};
+    const release = this.reservations.tryMutation(target);
+    if (!release) throw new WriteRequestError("WRITE_TARGET_BUSY", "Target is busy with an agent turn.");
+    return release;
   }
 
   private requireRequest(id: string): WriteRequestRecord {

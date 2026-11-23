@@ -7,6 +7,8 @@ import { CommandRequestError } from "../command-requests/types.js";
 export function createCommandRequestAdminRouter(service: CommandRequestService, guard: RequestHandler): express.Router {
   const router = express.Router();
   router.use(guard);
+  router.use(express.json({ limit: '4kb' }));
+  router.get('/recovery-blocks', (_req, res) => { res.json({ requests: service.recoveryBlocks() }); });
   router.get("/", (req, res) => {
     const { workspaceId, worktreeId } = req.query;
     if ((workspaceId !== undefined && (typeof workspaceId !== "string" || !workspaceId)) ||
@@ -28,12 +30,16 @@ export function createCommandRequestAdminRouter(service: CommandRequestService, 
   router.post("/:id/reject", async (req, res) => {
     res.json(localCommandReceipt(await service.reject(req.params.id), false));
   });
+  router.post("/:id/resolve-recovery", async (req, res) => {
+    if (!req.body || Object.keys(req.body).length !== 1 || req.body.verified_inactive !== true) throw new CommandRequestError('COMMAND_INVALID', 'Explicit verification that the command and its descendants are inactive is required.');
+    res.json(localCommandReceipt(await service.resolveRecovery(req.params.id), false));
+  });
   const errorHandler: ErrorRequestHandler = (error, _req, res, next) => {
     if (res.headersSent) return next(error);
     if (error instanceof CommandRequestError) {
       const status = error.code === "COMMAND_INVALID" ? 400 :
         ["COMMAND_REQUEST_NOT_FOUND", "WORKSPACE_UNAVAILABLE", "WORKTREE_UNAVAILABLE"].includes(error.code) ? 404 :
-        ["COMMAND_BUSY", "COMMAND_REQUEST_EXPIRED", "COMMAND_REQUEST_NOT_PENDING", "COMMAND_RESULT_UNAVAILABLE"].includes(error.code) ? 409 : 500;
+        ["COMMAND_BUSY", "COMMAND_REQUEST_EXPIRED", "COMMAND_REQUEST_NOT_PENDING", "COMMAND_RESULT_UNAVAILABLE", "COMMAND_RECOVERY_NOT_BLOCKED"].includes(error.code) ? 409 : 500;
       res.status(status).json({ error: error.code, message: error.message });
     } else res.status(500).json({ error: "INTERNAL_ERROR", message: "Command operation failed." });
   };

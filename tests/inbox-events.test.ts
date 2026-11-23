@@ -19,6 +19,20 @@ const req = {} as Request;
 const asResponse = (res: FakeResponse) => res as unknown as Response;
 
 describe('in-memory invalidation publisher', () => {
+  it('sends progress only to opted-in watchers and preserves old changed semantics', () => {
+    const publisher = new InboxEvents(), legacy = new FakeResponse(), modern = new FakeResponse(), changed = vi.fn();
+    publisher.subscribe(req, asResponse(legacy));
+    publisher.subscribe({ query: { progress: '1' } } as unknown as Request, asResponse(modern));
+    publisher.onChanged(changed);
+    publisher.progress();
+    expect(legacy.frames[1]).toContain('"event":"changed"');
+    expect(modern.frames[1]).toContain('"event":"progress"');
+    expect(changed).not.toHaveBeenCalled();
+    publisher.changed();
+    expect(modern.frames[2]).toContain('"event":"changed"');
+    expect(changed).toHaveBeenCalledOnce();
+    publisher.close();
+  });
   it('bounds subscribers, rejects slow clients, and clears heartbeat timers on close', () => {
     vi.useFakeTimers();
     try {

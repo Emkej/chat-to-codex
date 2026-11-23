@@ -5,8 +5,10 @@
 The desktop inbox is a local client of the existing broker. Its fixed WSL CLI
 operations validate request and installation IDs; the broker's admin token stays
 in WSL. Notifications contain no request payload, paths, output or token.
-An explicit notification action may approve or reject its exact request without
-showing the full content, as documented in the [notification actions decision](adr/notification-direct-actions.md).
+An explicit notification action may approve or reject its exact patch or command
+request without showing the full content, as documented in the [notification actions decision](adr/notification-direct-actions.md).
+Agent notifications never directly approve or reject a turn; the complete
+agent detail and explicit confirmation are required locally.
 A desktop-tracked command remains tracked until an authoritative terminal
 receipt is observed and Windows accepts a notification, or a non-execution
 outcome is confirmed. A missing receipt is never completion.
@@ -43,9 +45,12 @@ Filesystem boundary  →  explicit registered root plus validated derived worktr
 3. **Workspace content is untrusted.** README, comments, diffs may contain
    prompt injection. Tool descriptions carry explicit warnings and never grant
    capabilities based on file content.
-4. **The model never sees long-lived credentials.** Computer Use only ever
+4. **Connector credentials stay in the OAuth boundary.** Computer Use only
    handles the one-time pairing code. Access/refresh tokens travel only inside
    the OAuth redirect/token endpoints between the connector client and the broker.
+   A locally approved Codex agent has a different boundary: its workspace-write
+   sandbox can read files outside the workspace, including its Codex authentication
+   file, as observed in the CHANGE-019 POC.
 
 ### Legacy per-project bridge (compatibility)
 
@@ -98,6 +103,9 @@ Broker-only `workspace.command` is also explicit and non-default: both command
 creation and captured-output inspection require it. Fresh OAuth consent covers
 locally approved execution and possible output disclosure, including when the
 command scope is requested alone. Old tokens never acquire it on refresh.
+Broker-only `agent.task` is separately authorized and non-default. It permits
+model discovery, proposal, observation and interruption of an authorized turn;
+it does not permit local approval. OAuth consent identifies the agent capability.
 Read additions keep their separate boundaries: `read_file`, `read_files` and
 `workspace_info` require `workspace.read`; `search_workspace` requires
 `workspace.search`; `git_diff` requires `git.read`; and `git_compare` plus
@@ -178,6 +186,16 @@ restart/repair, without claiming terminal success. Approval transport loss or
 cancellation is an unknown outcome reconciled by inspecting the same request id.
 
 ## Storage
+
+Agent proposals and results are owner-only records. Prompts are limited to
+64 KiB and summaries to 8 KiB. Lists and watch notifications omit them. Expired
+terminal thread groups are hidden after 30 days and the running broker retries
+physical deletion; no deletion timer runs while the broker is stopped. An
+ambiguous start remains unknown and holds its target until local verification.
+The owner accepts the local OS account as the trust boundary: a process with
+that account's broker-admin access can emulate local review; remote MCP cannot
+approve. The sandbox read and network observations are recorded in
+[the S0 evidence](verification/artifacts/change-019/s0-preflight.md).
 
 State lives under the C2C state directory (`~/.c2c/state` after systemwide
 install, or the OS app-data convention), directories 0700, files 0600. Named

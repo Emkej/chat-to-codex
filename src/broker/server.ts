@@ -30,6 +30,11 @@ import { WorkspaceRegistry, RegistryError } from "../workspaces/registry.js";
 import { SessionRegistry } from "../workspaces/sessions.js";
 import { resolveRegisteredWorkspaceTarget } from "../workspaces/targets.js";
 import { acquireWriteOwner, type WriteOwnerLease } from "../write-requests/owner.js";
+import { TargetReservations } from "./target-reservations.js";
+import { AgentRequestStore } from "../agent-requests/store.js";
+import { AgentRequestService } from "../agent-requests/service.js";
+import { createAgentRequestAdminRouter } from "./agent-request-admin.js";
+import { AgentReviewTokens } from "../agent-requests/review.js";
 import { WriteRequestService } from "../write-requests/service.js";
 import { WriteRequestStore } from "../write-requests/store.js";
 import { createWriteRequestAdminRouter } from "./write-request-admin.js";
@@ -75,6 +80,7 @@ export interface Broker {
   pairing: PairingManager;
   writeRequests: WriteRequestService | undefined;
   commandRequests: CommandRequestService | undefined;
+  agentRequests: AgentRequestService | undefined;
   tunnel: TunnelProvider;
   port: number;
   host: string;
@@ -99,6 +105,7 @@ export interface BrokerInfo {
   pairingActive: boolean;
   pid: number;
   startedAt: string;
+  agentInbox?: boolean;
 }
 
 interface TunnelStartResponse {
@@ -227,9 +234,10 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
 
   let writeRequests: WriteRequestService | undefined;
   let commandRequests: CommandRequestService | undefined;
+  let agentRequests: AgentRequestService | undefined;
   const mcpHandler = createMcpHttpHandler(
     () => {
-      return createMcpServer({ registry, sessions, brokerIdentity, ...(writeRequests ? { writeRequests } : {}), ...(commandRequests ? { commandRequests } : {}), logger });
+      return createMcpServer({ registry, sessions, brokerIdentity, ...(writeRequests ? { writeRequests } : {}), ...(commandRequests ? { commandRequests } : {}), ...(agentRequests ? { agentRequests } : {}), logger });
     },
     logger
   );
@@ -290,6 +298,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
       pairingActive: pairing.hasActiveSession(),
       pid: process.pid,
       startedAt,
+      agentInbox: Boolean(agentRequests),
     };
     res.json(info);
   });
@@ -410,12 +419,24 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
   });
 
   let writeOwner: WriteOwnerLease | undefined;
+  const reservations = new TargetReservations();
+  const reviews = new AgentReviewTokens();
   let lifecycle: WriteRequestService | undefined;
   let listening: { server: Server; port: number };
   try {
     if (process.platform === "linux") {
       writeOwner = await acquireWriteOwner(stateDir);
       progress?.();
+      const agents = new AgentRequestService({
+        store: new AgentRequestStore(stateDir, () => inboxEvents.changed()),
+        reservations,
+        onProgress: () => inboxEvents.progress(),
+        resolveTarget: (workspaceId, worktreeId) => ({ root: resolveRegisteredWorkspaceTarget(registry, workspaceId, worktreeId).workspace.root }),
+      });
+      agents.initialize();
+      await agents.reconcile();
+      agentRequests = agents;
+      app.use("/admin/agent-requests", createAgentRequestAdminRouter(agents, adminGuard, reviews));
       lifecycle = new WriteRequestService({
         store: new WriteRequestStore(stateDir, () => inboxEvents.changed()),
         resolveTarget: (workspaceId, worktreeId) => {
@@ -429,6 +450,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
           };
         },
         protectedRoots: [stateDir, getC2cHome()],
+        reservations,
       });
       await lifecycle.initialize(progress);
       progress?.();
@@ -437,6 +459,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
       try {
         const commands = new CommandRequestService({
           store: new CommandRequestStore(stateDir, () => inboxEvents.changed()),
+          reservations,
           resolveTarget: (workspaceId, worktreeId) => {
             const target = resolveRegisteredWorkspaceTarget(registry, workspaceId, worktreeId);
             return { workspace: target.workspace, workspaceId: target.registration.id, ...(target.worktreeId ? { worktreeId: target.worktreeId } : {}) };
@@ -446,9 +469,10 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
         progress?.();
         app.use("/admin/command-requests", createCommandRequestAdminRouter(commands, adminGuard));
         commandRequests = commands;
-        app.use('/admin/inbox', createInboxAdminRouter(lifecycle, commands, adminGuard));
+        app.use('/admin/inbox', createInboxAdminRouter(lifecycle, commands, adminGuard, agentRequests, reviews));
         app.get('/admin/inbox-events', adminGuard, (req, res) => inboxEvents.subscribe(req, res));
-      } catch {
+      } catch (error) {
+        agentRequests?.blockStarts();
         logger.warn("Command capability is unavailable; command state requires local repair.");
       }
     } else {
@@ -536,6 +560,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
       await webForward?.stop().catch(() => logger.error("Could not stop the private web forward."));
       await disableWeb();
       await commandRequests?.close();
+      agentRequests?.close();
     } finally {
       inboxEvents.close();
       await new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); });
@@ -553,6 +578,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
       await webForward?.stop().catch(() => logger.error("Could not stop the private web forward."));
       await disableWeb();
       await commandRequests?.close();
+      agentRequests?.close();
       await tunnel.stop().catch(() => undefined);
       await new Promise<void>((resolve) => server.close(() => resolve()));
       if (opts.persistRuntime !== false && !leaveRuntimeForLifecycleReconciliation) {
@@ -572,6 +598,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
     pairing,
     writeRequests: lifecycle,
     commandRequests,
+    agentRequests,
     tunnel,
     port,
     host,

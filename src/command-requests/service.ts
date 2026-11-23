@@ -10,6 +10,7 @@ import { WriteReadBudget } from "../write-requests/read-budget.js";
 import type { Workspace } from "../workspace/manager.js";
 import { signalLinuxProcessIdentity } from "../broker/process-identity.js";
 import { LifecycleMutex } from "../write-requests/lifecycle-mutex.js";
+import type { TargetReservations } from "../broker/target-reservations.js";
 import { CommandRequestStore } from "./store.js";
 import { runCommand, type CommandRun, type RunnerOptions, type RunnerOutcome } from "./runner.js";
 import { CommandRequestError, WINDOW_MS, emptyResult, terminal, validateInput, type CommandRecord } from "./types.js";
@@ -21,10 +22,12 @@ export interface CommandServiceOptions {
   now?: () => number;
   runnerOptions?: RunnerOptions;
   signalLeader?: typeof signalLinuxProcessIdentity;
+  reservations?: TargetReservations;
 }
 export class CommandRequestService {
   private readonly mutex = new LifecycleMutex();
-  private active?: { record: CommandRecord; run: CommandRun; settled: Promise<void> };
+  private active?: { record: CommandRecord; run: CommandRun; settled: Promise<void>; release: () => void };
+  private readonly recoveryReservations = new Map<string, () => void>();
   private blocked = false;
   private closing = false;
   private initialized = false;
@@ -42,11 +45,12 @@ export class CommandRequestService {
   async initialize(progress?: () => void): Promise<void> {
     await this.mutex.run(async () => {
       await this.options.store.sweepHistoryIndex(progress);
-      const running: string[] = [];
+      const running: string[] = [], blocked: string[] = [];
       const seed: RecordType[] = [];
       await this.options.store.visitObserved(new AbortController().signal, () => {}, record => {
         seed.push(compact(record));
         if (record.status === "running") running.push(record.id);
+        if (record.recoveryBlocked) blocked.push(record.id);
         this.options.store.rememberHistory(record);
         progress?.();
       });
@@ -55,9 +59,24 @@ export class CommandRequestService {
         try { if (record) this.catalog?.put(record); else this.catalog?.remove(id); }
         catch { this.catalog = undefined; }
       };
+      if (this.options.reservations) for (const id of blocked) {
+        const record = this.options.store.get(id);
+        if (!record?.reservationRoot) throw new CommandRequestError("COMMAND_RECOVERY_UNSAFE", "Command recovery target is unavailable.");
+        const release = this.options.reservations.tryMutation(record.reservationRoot);
+        if (!release) throw new CommandRequestError("COMMAND_RECOVERY_UNSAFE", "Command recovery target conflicts with an agent claim.");
+        this.recoveryReservations.set(id, release);
+      }
       for (const id of running) {
         const record = this.options.store.get(id);
         if (!record) throw new CommandRequestError('INTERNAL_ERROR', 'Command record disappeared during recovery.');
+        let root = record.reservationRoot;
+        if (this.options.reservations) {
+          try { root ??= this.options.resolveTarget(record.workspaceId, record.worktreeId).workspace.root; }
+          catch { throw new CommandRequestError("COMMAND_RECOVERY_UNSAFE", "Command recovery target is unavailable."); }
+          const release = this.options.reservations.tryMutation(root);
+          if (!release) throw new CommandRequestError("COMMAND_RECOVERY_UNSAFE", "Command recovery target conflicts with an agent claim.");
+          this.recoveryReservations.set(id, release);
+        }
         let termination: NonNullable<CommandRecord["result"]>["termination"] = "absent";
         try {
           if (record.leader) {
@@ -65,7 +84,7 @@ export class CommandRequestService {
             termination = result === "signaled" ? "leader" : result;
           }
         } catch { termination = "unavailable"; }
-        this.options.store.update({ ...record, status: "interrupted", resolvedAt: this.timestamp(), resolutionCode: "BROKER_RESTART", result: { ...emptyResult(true), termination } });
+        this.options.store.update({ ...record, status: "interrupted", resolvedAt: this.timestamp(), resolutionCode: "BROKER_RESTART", result: { ...emptyResult(true), termination }, ...(this.options.reservations ? { reservationRoot: root!, recoveryBlocked: true } : {}) });
         progress?.();
       }
       await this.prune(progress);
@@ -82,7 +101,7 @@ export class CommandRequestService {
     const signal = new AbortController().signal;
     const visit = (stored: CommandRecord) => {
       progress?.();
-      if (stored.id === this.active?.record.id) return;
+      if (stored.id === this.active?.record.id || stored.recoveryBlocked) return;
       const record = this.project(stored, now);
       if (terminal(record) && Date.parse(record.resolvedAt!) + HISTORY_RETENTION_MS <= now) changes.push({ id: record.id });
       else if (stored.status !== record.status) changes.push({ id: record.id, expired: true });
@@ -90,7 +109,7 @@ export class CommandRequestService {
     if (this.catalog && !this.blocked) {
       let scanned = 0;
       for (const id of this.catalog.maintenance(now)) {
-        if (id !== this.active?.record.id) changes.push({id});
+        if (id !== this.active?.record.id && !this.recoveryReservations.has(id)) changes.push({id});
         progress?.();
         if (++scanned % 256 === 0) await new Promise<void>(resolve => setImmediate(resolve));
       }
@@ -198,7 +217,7 @@ export class CommandRequestService {
     const pinned = this.blocked && this.active?.record.id === id ? this.active.record : undefined;
     return pinned ?? this.options.store.getObserved(id, budget.signal, () => budget.check());
   }
-  private cwd(workspaceId: string, worktreeId: string | undefined, cwd: string): { abs: string; rel: string } {
+  private cwd(workspaceId: string, worktreeId: string | undefined, cwd: string): { abs: string; rel: string; root: string } {
     let target: CommandTarget;
     try { target = this.options.resolveTarget(workspaceId, worktreeId); }
     catch {
@@ -208,7 +227,7 @@ export class CommandRequestService {
       if (path.posix.isAbsolute(cwd) || path.win32.isAbsolute(cwd) || /^[A-Za-z]:/.test(cwd) || /^workspace:/i.test(cwd)) throw new Error();
       const resolved = target.workspace.resolve(cwd, { allowSensitive: true });
       if (!fs.statSync(resolved.abs).isDirectory()) throw new Error();
-      return { abs: resolved.abs, rel: resolved.rel || "." };
+      return { abs: resolved.abs, rel: resolved.rel || ".", root: target.workspace.root };
     } catch (e) {
       if (e instanceof CommandRequestError) throw e;
       const code = (e as { code?: string }).code;
@@ -254,11 +273,13 @@ export class CommandRequestService {
       const pending = this.pending(id);
       if (this.active || this.blocked || this.closing) throw new CommandRequestError("COMMAND_BUSY", "Command execution is busy or requires broker recovery.");
       const cwd = this.cwd(pending.workspaceId, pending.worktreeId, pending.cwd);
-      const record: CommandRecord = { ...pending, status: "running" };
-      this.options.store.update(record); // Durable claim before any process attempt.
+      const release = this.options.reservations ? this.options.reservations.tryMutation(cwd.root) : () => {};
+      if (!release) throw new CommandRequestError("COMMAND_BUSY", "Target is busy with an agent turn.");
+      const record: CommandRecord = { ...pending, status: "running", ...(this.options.reservations ? { reservationRoot: cwd.root } : {}) };
+      try { this.options.store.update(record); } catch (error) { release(); throw error; } // Durable claim before any process attempt.
       const run = runCommand(record.argv, cwd.abs, this.options.runnerOptions);
       const settled = run.done.then((outcome) => this.mutex.run(() => this.resolve(record, outcome)));
-      this.active = { record, run, settled };
+      this.active = { record, run, settled, release };
       const spawned = await run.started;
       if (!spawned) {
         const outcome = await run.done;
@@ -277,10 +298,31 @@ export class CommandRequestService {
     // The pre-spawn path can persist synchronously before the queued completion runs.
     if (this.active?.record.id !== record.id) return;
     try {
-      this.options.store.update({ ...record, ...outcome, resolvedAt: this.timestamp() });
+      const uncertain = outcome.status === 'interrupted' && Boolean(this.options.reservations);
+      this.options.store.update({ ...record, ...outcome, resolvedAt: this.timestamp(), ...(uncertain ? { recoveryBlocked: true } : {}) });
+      if (uncertain) this.recoveryReservations.set(record.id, this.active.release);
+      else this.active.release();
       this.active = undefined;
       await this.prune();
     } catch { this.blocked = true; /* Durable running stays non-retryable. */ }
+  }
+  async resolveRecovery(id: string): Promise<CommandRecord> {
+    return this.mutex.run(() => {
+      const record = this.options.store.get(id), release = this.recoveryReservations.get(id);
+      if (!record?.recoveryBlocked || !release) throw new CommandRequestError('COMMAND_RECOVERY_NOT_BLOCKED', 'Command recovery does not need resolution.');
+      const { recoveryBlocked: _blocked, ...resolved } = record;
+      this.options.store.update(resolved);
+      this.recoveryReservations.delete(id);
+      release();
+      return resolved;
+    });
+  }
+  recoveryBlocks(): Array<{ id: string; workspaceId: string; worktreeId?: string }> {
+    return [...this.recoveryReservations.keys()].map(id => {
+      const record = this.options.store.get(id);
+      if (!record?.recoveryBlocked) throw new CommandRequestError('COMMAND_RECOVERY_UNSAFE', 'Command recovery state is unavailable.');
+      return { id, workspaceId: record.workspaceId, ...(record.worktreeId ? { worktreeId: record.worktreeId } : {}) };
+    });
   }
   async close(): Promise<void> {
     this.closing = true;

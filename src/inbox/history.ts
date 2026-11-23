@@ -47,7 +47,7 @@ function parseCursor(value: string): Pick<HistoryItem, 'activity_at' | 'request_
   const cursor: unknown = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
   if (!cursor || typeof cursor !== 'object') throw new Error('Invalid cursor');
   const c = cursor as Record<string, unknown>;
-  if (Object.keys(c).sort().join() !== 'activity_at,request_id' || typeof c.activity_at !== 'string' || !Number.isFinite(Date.parse(c.activity_at)) || typeof c.request_id !== 'string' || !/^(wr|cr)_[a-f0-9]{24}$/.test(c.request_id)) throw new Error('Invalid cursor');
+  if (Object.keys(c).sort().join() !== 'activity_at,request_id' || typeof c.activity_at !== 'string' || !Number.isFinite(Date.parse(c.activity_at)) || typeof c.request_id !== 'string' || !/^(wr|cr|ar)_[a-f0-9]{24}$/.test(c.request_id)) throw new Error('Invalid cursor');
   return { activity_at: c.activity_at, request_id: c.request_id };
 }
 export function failure(r: RecordType): boolean {

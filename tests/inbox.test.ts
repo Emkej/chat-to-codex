@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startBroker, type Broker } from '../src/broker/server.js';
 import { readInbox } from '../src/cli/inbox.js';
+import { readHistory } from '../src/cli/history.js';
 import { createDesktopTestRequest } from '../src/cli/desktop-test-request.js';
 import { WriteRequestStore, terminalRecord } from '../src/write-requests/store.js';
 import type { WriteRequestRecord } from '../src/write-requests/types.js';
@@ -49,6 +50,24 @@ function command(i: number, expiresAt = date(3600000)) {
 }
 
 describe('read-only global inbox', () => {
+  it('includes agent requests without exposing their prompt in the summary', async () => {
+    await fixture();
+    const root = makeTmpDir('agent-inbox-target');
+    const workspaceId = broker!.registry.register({ root }).id;
+    const request = broker!.agentRequests!.create({ workspaceId, prompt: 'synthetic private prompt', model: 'gpt-6-luna', effort: 'low' });
+    const inbox = await readInbox() as any;
+    expect(inbox.requests).toContainEqual(expect.objectContaining({ kind: 'agent', request_id: request.id, summary: { agent: true } }));
+    expect(JSON.stringify(inbox)).not.toContain('synthetic private prompt');
+    const detail = (await readInbox({ id: request.id }) as any).request;
+    expect(detail).toMatchObject({ kind: 'agent', prompt: 'synthetic private prompt', target_root: root, sandbox: 'workspace-write' });
+    expect((await fetch(`${broker!.localBaseUrl()}/admin/agent-requests/${request.id}`)).status).toBe(404);
+    broker!.agentRequests!.reject(request.id);
+    const history = JSON.parse(await readHistory({ limit: '10' }));
+    expect(history.requests).toContainEqual(expect.objectContaining({ kind: 'agent', request_id: request.id, status: 'rejected' }));
+    expect(JSON.stringify(history)).not.toContain('synthetic private prompt');
+    const historical = JSON.parse(await readHistory({ id: request.id }));
+    expect(historical.request).toMatchObject({ kind: 'agent', prompt: 'synthetic private prompt' });
+  });
   it('serves local history only through the admin guard with opt-in retained patch', async () => {
     const { writes } = await fixture();
     writes.create(terminalRecord(patch(3), 'rejected', date(-1000)));

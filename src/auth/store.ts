@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { ensureDir, getStateDir, writeSecureJson } from "../config/paths.js";
 import { COMMAND_SCOPE } from "../command-requests/types.js";
+import { AGENT_SCOPE } from "../agent-requests/scope.js";
 
 export const SUPPORTED_SCOPES = [
   "workspace.read",
@@ -19,6 +20,7 @@ export const BROKER_SUPPORTED_SCOPES = [
   ...SUPPORTED_SCOPES,
   REPOSITORY_READ_SCOPE,
   COMMAND_SCOPE,
+  AGENT_SCOPE,
 ] as const;
 
 export type Scope = (typeof BROKER_SUPPORTED_SCOPES)[number];

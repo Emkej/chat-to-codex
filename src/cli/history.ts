@@ -1,19 +1,22 @@
 import { z } from 'zod';
 import { validateInput } from '../command-requests/types.js';
 import { terminalSafeJson } from '../terminal/escape.js';
-import { boundedFetch, InboxError, observedRuntime, unavailable, verifyObservedRuntime } from './inbox.js';
+import { agentDetail, boundedFetch, InboxError, observedRuntime, unavailable, verifyObservedRuntime } from './inbox.js';
 
 const timestamp = z.string().refine(value => Number.isFinite(Date.parse(value)));
-const id = z.string().regex(/^(wr|cr)_[a-f0-9]{24}$/);
+const id = z.string().regex(/^(wr|cr|ar)_[a-f0-9]{24}$/);
 const base = { request_id: id, workspace_id: z.string().min(1).max(4096), worktree_id: z.string().min(1).max(4096).optional(), created_at: timestamp };
 const patchStatus = z.enum(['applied', 'rejected', 'stale', 'expired', 'failed']);
 const commandStatus = z.enum(['running', 'completed', 'failed', 'interrupted', 'rejected', 'expired']);
+const agentStatus = z.enum(['starting', 'running', 'unknown', 'completed', 'failed', 'interrupted', 'rejected', 'expired']);
 const patchSummary = z.object({ file_count: z.number().int().nonnegative().safe() }).strict();
 const commandSummary = z.object({ executable: z.string().max(256), reason: z.string().max(1000) }).strict();
-const item = z.object({ ...base, kind: z.enum(['patch', 'command']), status: z.union([patchStatus, commandStatus]), activity_at: timestamp,
-  exit_code: z.number().int().safe().nullable().optional(), summary: z.union([patchSummary, commandSummary]) }).strict().superRefine((v, ctx) => {
+const agentSummary = z.object({ agent: z.literal(true) }).strict();
+const item = z.object({ ...base, kind: z.enum(['patch', 'command', 'agent']), status: z.union([patchStatus, commandStatus, agentStatus]), activity_at: timestamp,
+  exit_code: z.number().int().safe().nullable().optional(), summary: z.union([patchSummary, commandSummary, agentSummary]) }).strict().superRefine((v, ctx) => {
     if (v.kind === 'patch' ? !v.request_id.startsWith('wr_') || !('file_count' in v.summary) || !patchStatus.safeParse(v.status).success || v.exit_code !== undefined :
-      !v.request_id.startsWith('cr_') || !('executable' in v.summary) || !commandStatus.safeParse(v.status).success) ctx.addIssue({ code: 'custom', message: 'Invalid history item' });
+      v.kind === 'command' ? !v.request_id.startsWith('cr_') || !('executable' in v.summary) || !commandStatus.safeParse(v.status).success :
+      !v.request_id.startsWith('ar_') || !('agent' in v.summary) || !agentStatus.safeParse(v.status).success || v.exit_code !== undefined) ctx.addIssue({ code: 'custom', message: 'Invalid history item' });
   });
 const page = z.object({ schema_version: z.literal(1), requests: z.array(item).max(100), has_more: z.boolean(), next_cursor: z.string().max(512).nullable() }).strict();
 const cursorSchema = z.object({ activity_at: timestamp, request_id: id }).strict();
@@ -40,7 +43,7 @@ export async function readHistory(options: ReadHistoryOptions): Promise<string> 
   const invalid = () => new InboxError('INBOX_INVALID_ARGUMENT', 'Invalid history arguments.');
   if ((options.id !== undefined && !id.safeParse(options.id).success) || (options.diff && !options.id?.startsWith('wr_')) ||
     (options.output && !options.id?.startsWith('cr_')) || (options.id && (options.kind || options.workspace || options.failures || options.limit || options.cursor)) ||
-    (options.kind !== undefined && options.kind !== 'patch' && options.kind !== 'command') ||
+    (options.kind !== undefined && options.kind !== 'patch' && options.kind !== 'command' && options.kind !== 'agent') ||
     (options.workspace !== undefined && (!options.workspace || options.workspace.length > 4096)) ||
     (options.limit !== undefined && (!/^[1-9]\d{0,2}$/.test(options.limit) || Number(options.limit) > 100)) ||
     (options.cursor !== undefined && (!/^[A-Za-z0-9_-]+$/.test(options.cursor) || options.cursor.length > 512))) throw invalid();
@@ -56,13 +59,13 @@ export async function readHistory(options: ReadHistoryOptions): Promise<string> 
     const query = new URLSearchParams({ deadline: String(deadline), at: String(started) });
     let result: unknown;
     if (options.id) {
-      const kind = options.id.startsWith('wr_') ? 'patch' : 'command';
+      const kind = options.id.startsWith('wr_') ? 'patch' : options.id.startsWith('cr_') ? 'command' : 'agent';
       if (options.diff) query.set('diff', 'true'); if (options.output) query.set('output', 'true');
       const raw = await boundedFetch(runtime, `/admin/inbox/history/${kind}/${options.id}?${query}`, controller.signal);
-      const parsed = kind === 'patch' ? patch.safeParse(raw) : command.safeParse(raw);
-      if (!parsed.success || parsed.data.request_id !== options.id || !parsed.data.request_id.startsWith(kind === 'patch' ? 'wr_' : 'cr_')) throw new InboxError('INBOX_INVALID_RESPONSE', 'Invalid history detail.');
+      const parsed = kind === 'patch' ? patch.safeParse(raw) : kind === 'command' ? command.safeParse(raw) : agentDetail.safeParse(raw);
+      if (!parsed.success || parsed.data.request_id !== options.id || !parsed.data.request_id.startsWith(kind === 'patch' ? 'wr_' : kind === 'command' ? 'cr_' : 'ar_')) throw new InboxError('INBOX_INVALID_RESPONSE', 'Invalid history detail.');
       const detail = parsed.data;
-      if (detail.status !== 'running' && !detail.resolved_at) throw new InboxError('INBOX_INVALID_RESPONSE', 'Incomplete history detail.');
+      if (!['running', 'starting', 'unknown'].includes(detail.status) && !detail.resolved_at) throw new InboxError('INBOX_INVALID_RESPONSE', 'Incomplete history detail.');
       if (detail.kind === 'patch' && !options.diff && detail.diff !== undefined) throw new InboxError('INBOX_INVALID_RESPONSE', 'Unexpected patch body.');
       if (detail.kind === 'command') {
         try { validateInput(detail.argv, detail.cwd, detail.reason); } catch { throw new InboxError('INBOX_INVALID_RESPONSE', 'Invalid command detail.'); }

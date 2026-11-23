@@ -303,3 +303,23 @@ Terminal reads become unavailable sixty minutes after resolution. Files are
 cleaned lazily during startup and named lifecycle mutations; an idle/stopped
 broker provides no on-disk deletion deadline. Restart cleanup is leader-only;
 descendants may survive, and there is a spawn-to-identity-persistence crash window.
+
+## Locally approved agent turns
+
+A broker client with the non-default `agent.task` scope may call `agent_models`,
+`propose_agent_task`, `get_agent_task`, and `interrupt_agent_task`. Select an
+explicit registered workspace and optional worktree ID; a proposal returns an
+`ar_` ID and starts no process. The desktop Inbox or interactive `c2c approve
+ar_...` presents the complete immutable detail and requires local confirmation.
+Each follow-up is a new proposal referring to a previous C2C request and needs
+fresh local approval. There is no MCP approval or automatic retry.
+
+The agent runs with `workspace-write`, no automatic escalation and restricted
+network. This sandbox can read outside the selected worktree, including Codex
+authentication; the local owner accepted that exposure. Status and bounded
+summary are not proof of tests or correct edits: independently inspect files and
+verification evidence. An `unknown` outcome blocks another agent until an
+operator verifies inactivity and uses `c2c resolve-agent <id> --verified-inactive`.
+For interrupted command reservations, use local `c2c recovery-blocks` to list
+blocked IDs, verify the command and its descendants are inactive, then run
+`c2c resolve-command <id> --verified-inactive`. See [the accepted overlap boundary](adr/agent-command-overlap-boundary.md).

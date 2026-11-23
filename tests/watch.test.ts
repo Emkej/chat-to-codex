@@ -32,6 +32,16 @@ async function fixture() {
 }
 
 describe('bounded authenticated inbox watch', () => {
+  it('routes opted-in agent progress without a general change event', async () => {
+    await fixture();
+    const output = streamCapture(), abort = new AbortController();
+    const done = watchInbox({ signal: abort.signal, output: output.output, progress: true }).then(() => undefined, e => e);
+    try {
+      await vi.waitFor(() => expect(output.events).toEqual([{ schema_version: 1, event: 'ready' }]));
+      (broker!.agentRequests as any).options.onProgress();
+      await vi.waitFor(() => expect(output.events).toEqual([{ schema_version: 1, event: 'ready' }, { schema_version: 1, event: 'progress' }]));
+    } finally { abort.abort(); expect(await done).toBeUndefined(); output.output.destroy(); }
+  });
   it('reports only the selected installation identity and rejects a mismatch', async () => {
     await fixture();
     const output = streamCapture(), abort = new AbortController();
@@ -204,6 +214,11 @@ describe('bounded authenticated inbox watch', () => {
     }
     const partial = new WatchFrameParser(); partial.push(enc.encode(ready + 'data: {'));
     expect(() => partial.finish()).toThrow();
+    const progress = 'data: {"schema_version":1,"event":"progress"}\n\n';
+    expect(() => new WatchFrameParser().push(enc.encode(ready + progress))).toThrow();
+    expect(new WatchFrameParser(true).push(enc.encode(ready + progress))).toEqual([
+      { schema_version: 1, event: 'ready' }, { schema_version: 1, event: 'progress' },
+    ]);
   });
 
   it('fails closed on stopped broker, malformed data, missing heartbeat and cancellation', async () => {

@@ -6,7 +6,7 @@ import { storeVersion } from '../inbox/store-version.js';
 import { PersistentHistoryIndex, fullSourceStamp, sourceStamp, stampRecord } from '../inbox/persistent-history-index.js';
 import { visitIndexed } from '../inbox/visit-indexed.js';
 
-const KEYS = new Set(["id", "kind", "status", "workspaceId", "worktreeId", "argv", "cwd", "reason", "createdAt", "expiresAt", "startedAt", "resolvedAt", "resolutionCode", "leader", "result"]);
+const KEYS = new Set(["id", "kind", "status", "workspaceId", "worktreeId", "argv", "cwd", "reason", "createdAt", "expiresAt", "startedAt", "resolvedAt", "resolutionCode", "leader", "result", "reservationRoot", "recoveryBlocked"]);
 const date = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
 function validateCommandRecord(value: unknown): asserts value is CommandRecord {
   const r = value as CommandRecord;
@@ -17,7 +17,9 @@ function validateCommandRecord(value: unknown): asserts value is CommandRecord {
     (r.worktreeId !== undefined && (typeof r.worktreeId !== "string" || !r.worktreeId)) ||
     !date(r.createdAt) || !date(r.expiresAt) || (r.startedAt !== undefined && !date(r.startedAt)) ||
     (terminal(r) ? !date(r.resolvedAt) : r.resolvedAt !== undefined) ||
-    (r.resolutionCode !== undefined && !/^[A-Z][A-Z0-9_]{0,63}$/.test(r.resolutionCode))) throw new Error("Invalid record");
+    (r.resolutionCode !== undefined && !/^[A-Z][A-Z0-9_]{0,63}$/.test(r.resolutionCode)) ||
+    (r.reservationRoot !== undefined && (typeof r.reservationRoot !== 'string' || !path.isAbsolute(r.reservationRoot) || r.reservationRoot.length > 4096)) ||
+    (r.recoveryBlocked !== undefined && (r.recoveryBlocked !== true || r.status !== 'interrupted' || !r.reservationRoot))) throw new Error("Invalid record");
   validateInput(r.argv, r.cwd, r.reason);
   if (r.leader !== undefined && (Object.keys(r.leader).sort().join() !== "pid,startTimeTicks" ||
     !Number.isSafeInteger(r.leader.pid) || r.leader.pid <= 0 || !/^\d+$/.test(r.leader.startTimeTicks))) throw new Error("Invalid leader");

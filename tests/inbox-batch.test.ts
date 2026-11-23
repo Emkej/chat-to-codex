@@ -1,16 +1,45 @@
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { startBroker, type Broker } from '../src/broker/server.js';
 import { CommandRequestStore } from '../src/command-requests/store.js';
 import { readBatch } from '../src/cli/inbox-batch.js';
-import { isolateStateDir } from './helpers.js';
+import { isolateStateDir, makeTmpDir } from './helpers.js';
+import * as targetStatus from '../src/agent-requests/target-status.js';
+import { readInbox } from '../src/cli/inbox.js';
 
 let broker: Broker | undefined;
-afterEach(async () => { await broker?.close(); broker = undefined; });
+afterEach(async () => { await broker?.close(); broker = undefined; vi.restoreAllMocks(); });
 const id = (n: number) => `cr_${n.toString(16).padStart(24, '0')}`;
 describe('batch inbox observations', () => {
+  it('reads agent status without loading prompts or checking Git, while review detail checks Git', async () => {
+    const state = isolateStateDir(), root = makeTmpDir('agent-batch-target');
+    broker = await startBroker({ stateDir: state, port: 0, authStoreFile: path.join(state, 'auth.json') });
+    const workspaceId = broker.registry.register({ root }).id;
+    const request = broker.agentRequests!.create({ workspaceId, prompt: 'private task', model: 'luna', effort: 'low' });
+    const store = (broker.agentRequests as any).options.store;
+    const get = vi.spyOn(store, 'get'), git = vi.spyOn(targetStatus, 'targetDirty');
+    const rows: any[] = [];
+    await readBatch([request.id], broker.installation.installationId, new AbortController().signal, item => rows.push(item));
+    expect(rows).toMatchObject([{ id: request.id, status: 'pending' }]);
+    expect(get).not.toHaveBeenCalled(); expect(git).not.toHaveBeenCalled();
+    const originalFetch = globalThis.fetch;
+    const legacy = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      return originalFetch(url.replace('&status=true', ''), init);
+    });
+    const oldRows: any[] = [];
+    await readBatch([request.id], broker.installation.installationId, new AbortController().signal, item => oldRows.push(item));
+    expect(oldRows).toEqual(rows);
+    legacy.mockRestore(); git.mockClear();
+    await readInbox({ id: request.id, expectedInstallation: broker.installation.installationId });
+    expect(get).toHaveBeenCalled(); expect(git).toHaveBeenCalledOnce();
+    store.update({ ...store.get(request.id), status: 'running' });
+    git.mockClear();
+    await readInbox({ id: request.id, expectedInstallation: broker.installation.installationId });
+    expect(git).not.toHaveBeenCalled();
+  });
   it('streams individual verified and missing results without mutation', async () => {
     const state = isolateStateDir(); broker = await startBroker({stateDir: state, port: 0, authStoreFile: path.join(state, 'auth.json')});
     const store = (broker.commandRequests as any).options.store as CommandRequestStore;

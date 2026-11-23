@@ -149,7 +149,9 @@ describe("local E2E — broker-first multi-project", () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual([
+      "agent_models",
       "execution_summary",
+      "get_agent_task",
       "get_command_request",
       "get_write_request",
       "git_browse",
@@ -158,11 +160,13 @@ describe("local E2E — broker-first multi-project", () => {
       "git_history",
       "git_search",
       "git_status",
+      "interrupt_agent_task",
       "list_branches",
       "list_directory",
       "list_workspaces",
       "list_worktrees",
       "list_write_requests",
+      "propose_agent_task",
       "propose_patch",
       "propose_text_edits",
       "read_file",

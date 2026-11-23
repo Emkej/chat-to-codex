@@ -112,10 +112,13 @@ function pairingPage(opts: {
     offline_access: "Stay connected between sessions",
     "workspace.write": "Apply approved unified text patches to this workspace",
     "workspace.command": "Request locally approved commands and read their captured output (which may disclose local data)",
+    "agent.task": "Propose locally approved Codex tasks, inspect their results, and interrupt authorized turns",
     "git.repository.read": "Read Git branches and committed repository snapshots",
   };
   const scopeList = opts.scopes.map((scope) => `<li>${escapeHtml(scopeLabels[scope] ?? scope)}</li>`).join("");
-  const accessDescription = opts.scopes.includes("workspace.command")
+  const accessDescription = opts.scopes.includes("agent.task")
+    ? "is requesting access to propose locally approved Codex agent turns and inspect their results through"
+    : opts.scopes.includes("workspace.command")
     ? opts.scopes.includes("workspace.write")
       ? "is requesting locally approved command execution, captured output and text-patch write access through"
       : "is requesting locally approved command execution and captured output access through"

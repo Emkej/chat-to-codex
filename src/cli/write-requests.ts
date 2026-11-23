@@ -8,6 +8,7 @@ import type { WriteRequestReceipt } from "../write-requests/types.js";
 import { CommandRequestCliError, commandRequestAction, describeCommand, listPendingCommands, printCommandAction } from "./command-requests.js";
 import { escapeTerminalText, terminalSafeJson } from "../terminal/escape.js";
 import { observedRuntime, verifyObservedRuntime } from "./inbox.js";
+import { agentRequestAction, confirmAgent, describeAgent } from "./agent-requests.js";
 
 async function actionRuntime(existingOnly: boolean, expectedInstallation?: string): Promise<RuntimeState> {
   if (expectedInstallation !== undefined && !existingOnly) throw new WriteRequestCliError("ADMIN_REQUEST_FAILED", "Expected installation requires --existing-broker.");
@@ -191,6 +192,48 @@ function reportError(error: unknown, json: boolean): void {
 }
 
 export function registerWriteRequestCommands(program: Command): void {
+  program.command("recovery-blocks")
+    .description("List interrupted command reservations that need local verification")
+    .option("--existing-broker", "use only the already running broker", false)
+    .option("--expected-installation <id>", "require the selected installation")
+    .option("--json", "machine-readable output", false)
+    .action(async (options: { existingBroker: boolean; expectedInstallation?: string; json: boolean }) => {
+      try {
+        const runtime = await actionRuntime(options.existingBroker, options.expectedInstallation);
+        const result = await writeRequestAdminFetch<{ requests: Array<{ id: string; workspaceId: string; worktreeId?: string }> }>(runtime, "GET", "/admin/command-requests/recovery-blocks");
+        if (options.json) say(terminalSafeJson({ ok: true, ...result }));
+        else if (!result.requests.length) say("No command recovery reservations.");
+        else for (const item of result.requests) say(`${escapeTerminalText(item.id)}  ${escapeTerminalText(item.workspaceId)}${item.worktreeId ? ` / ${escapeTerminalText(item.worktreeId)}` : ""}`);
+      } catch (error) { reportError(error, options.json); }
+    });
+  program.command("resolve-command")
+    .description("Locally release an interrupted command reservation after verifying the command and its descendants are inactive")
+    .argument("<request-id>")
+    .requiredOption("--verified-inactive", "confirm that the command and its descendants are no longer active")
+    .option("--existing-broker", "use only the already running broker", false)
+    .option("--expected-installation <id>", "require the selected installation")
+    .option("--json", "machine-readable output", false)
+    .action(async (id: string, options: { existingBroker: boolean; expectedInstallation?: string; json: boolean }) => {
+      try {
+        if (!/^cr_[a-f0-9]{24}$/.test(id)) throw new CommandRequestCliError("COMMAND_INVALID", "A valid command request ID is required.");
+        const runtime = await actionRuntime(options.existingBroker, options.expectedInstallation);
+        const record = await writeRequestAdminFetch(runtime, "POST", `/admin/command-requests/${id}/resolve-recovery`, { verified_inactive: true });
+        if (options.json) say(terminalSafeJson({ ok: true, request: record })); else say(`Released reservation for ${escapeTerminalText(id)} after local verification.`);
+      } catch (error) { reportError(error, options.json); }
+    });
+  program.command("resolve-agent")
+    .description("Locally release an unknown agent claim after independently verifying that no turn remains active")
+    .argument("<request-id>")
+    .requiredOption("--verified-inactive", "confirm that no associated Codex turn remains active")
+    .option("--existing-broker", "use only the already running broker", false)
+    .option("--expected-installation <id>", "require the selected installation")
+    .option("--json", "machine-readable output", false)
+    .action(async (id: string, options: { existingBroker: boolean; expectedInstallation?: string; json: boolean }) => {
+      try {
+        const record = await agentRequestAction(await actionRuntime(options.existingBroker, options.expectedInstallation), id, "resolve-unknown");
+        if (options.json) say(terminalSafeJson({ ok: true, request: record })); else describeAgent(record);
+      } catch (error) { reportError(error, options.json); }
+    });
   program
     .command("pending")
     .description("List pending patch/command requests for the current target or inspect one explicit id")
@@ -200,6 +243,12 @@ export function registerWriteRequestCommands(program: Command): void {
     .option("--json", "machine-readable output", false)
     .action(async (requestId: string | undefined, options: { diff?: boolean; output?: boolean; json: boolean }) => {
       try {
+        if (requestId?.startsWith("ar_")) {
+          if (options.diff || options.output) throw new CommandRequestCliError("AGENT_INVALID", "Agent detail does not support diff or output selectors.");
+          const detail = await agentRequestAction(await ensureBroker(), requestId, "detail");
+          if (options.json) say(terminalSafeJson({ ok: true, requests: [detail] })); else describeAgent(detail);
+          return;
+        }
         if (options.output && !requestId?.startsWith("cr_")) throw new CommandRequestCliError("COMMAND_INVALID", "--output requires an explicit cr_ request id.");
         if (requestId?.startsWith("cr_")) {
           if (options.diff) throw new CommandRequestCliError("COMMAND_INVALID", "--diff is available only for patch requests.");
@@ -256,9 +305,23 @@ export function registerWriteRequestCommands(program: Command): void {
     .option("--json", "machine-readable output", false)
     .option("--existing-broker", "use only the already running broker", false)
     .option("--expected-installation <id>", "require the selected installation")
-    .action(async (requestId: string | undefined, options: { json: boolean; existingBroker: boolean; expectedInstallation?: string }) => {
+    .option("--review-token <token>", "review capability from the exact agent detail")
+    .action(async (requestId: string | undefined, options: { json: boolean; existingBroker: boolean; expectedInstallation?: string; reviewToken?: string }) => {
       try {
-        if ((options.existingBroker || options.expectedInstallation !== undefined) && (!requestId || !/^(wr|cr)_[a-f0-9]{24}$/.test(requestId))) throw new WriteRequestCliError("WRITE_REQUEST_NOT_FOUND", "A valid explicit request ID is required.");
+        if ((options.existingBroker || options.expectedInstallation !== undefined) && (!requestId || !/^(wr|cr|ar)_[a-f0-9]{24}$/.test(requestId))) throw new WriteRequestCliError("WRITE_REQUEST_NOT_FOUND", "A valid explicit request ID is required.");
+        if (requestId?.startsWith("ar_")) {
+          const runtime = await actionRuntime(options.existingBroker, options.expectedInstallation);
+          if (options.json && (!options.existingBroker || !options.expectedInstallation || !options.reviewToken)) throw new CommandRequestCliError("AGENT_CONFIRMATION_REQUIRED", "Machine approval requires the exact reviewed detail and selected installation.");
+          let token = options.reviewToken;
+          if (!options.json) {
+            const reviewed = await agentRequestAction(runtime, requestId, "detail");
+            if (!await confirmAgent(reviewed)) throw new CommandRequestCliError("AGENT_CONFIRMATION_REQUIRED", "Agent approval cancelled.");
+            token = reviewed.review_token;
+          }
+          const record = await agentRequestAction(runtime, requestId, "approve", token);
+          if (options.json) say(terminalSafeJson({ ok: true, request: record })); else describeAgent(record);
+          return;
+        }
         if (requestId?.startsWith("cr_")) {
           printCommandAction(await commandRequestAction(await actionRuntime(options.existingBroker, options.expectedInstallation), requestId, "approve"), "approve", options.json);
           return;
@@ -295,7 +358,12 @@ export function registerWriteRequestCommands(program: Command): void {
     .option("--expected-installation <id>", "require the selected installation")
     .action(async (requestId: string | undefined, options: { json: boolean; existingBroker: boolean; expectedInstallation?: string }) => {
       try {
-        if ((options.existingBroker || options.expectedInstallation !== undefined) && (!requestId || !/^(wr|cr)_[a-f0-9]{24}$/.test(requestId))) throw new WriteRequestCliError("WRITE_REQUEST_NOT_FOUND", "A valid explicit request ID is required.");
+        if ((options.existingBroker || options.expectedInstallation !== undefined) && (!requestId || !/^(wr|cr|ar)_[a-f0-9]{24}$/.test(requestId))) throw new WriteRequestCliError("WRITE_REQUEST_NOT_FOUND", "A valid explicit request ID is required.");
+        if (requestId?.startsWith("ar_")) {
+          const record = await agentRequestAction(await actionRuntime(options.existingBroker, options.expectedInstallation), requestId, "reject");
+          if (options.json) say(terminalSafeJson({ ok: true, request: record })); else describeAgent(record);
+          return;
+        }
         if (requestId?.startsWith("cr_")) {
           printCommandAction(await commandRequestAction(await actionRuntime(options.existingBroker, options.expectedInstallation), requestId, "reject"), "reject", options.json);
           return;
