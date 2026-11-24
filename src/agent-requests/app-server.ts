@@ -31,7 +31,7 @@ export class AppServer {
 
   static launch(onNotification?: (event: AppServerNotification) => void, onClose?: () => void): AppServer {
     const env: NodeJS.ProcessEnv = {};
-    for (const key of ["PATH", "HOME", "CODEX_HOME", "LANG", "LC_ALL", "TMPDIR"]) {
+    for (const key of ["PATH", "HOME", "CODEX_HOME", "CODEX_SQLITE_HOME", "LANG", "LC_ALL", "TMPDIR"]) {
       if (process.env[key] !== undefined) env[key] = process.env[key];
     }
     const child = spawn("codex", ["app-server", "--listen", "stdio://"], { shell: false, env, stdio: ["pipe", "pipe", "pipe"] });

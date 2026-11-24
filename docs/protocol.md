@@ -314,6 +314,15 @@ ar_...` presents the complete immutable detail and requires local confirmation.
 Each follow-up is a new proposal referring to a previous C2C request and needs
 fresh local approval. There is no MCP approval or automatic retry.
 
+When the broker process has `CODEX_SQLITE_HOME` set, C2C passes that value to
+the locally launched Codex App Server, alongside `CODEX_HOME`. To share the
+same native session index with a WSL Desktop profile, configure the broker with
+the exact same Codex home and SQLite home as that profile. If the variable is
+unset, C2C leaves the Codex default unchanged. This does not make an already
+running Desktop refresh its session list or override an active thread lock;
+the isolated verification observed the completed session after restarting the
+test Desktop.
+
 The agent runs with `workspace-write`, no automatic escalation and restricted
 network. This sandbox can read outside the selected worktree, including Codex
 authentication; the local owner accepted that exposure. Status and bounded
