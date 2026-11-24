@@ -1,6 +1,6 @@
 # CHANGE-019: Codex App Server Task Runner via C2C
 
-- **Status:** Implementation authorized — S0 security and protocol probes recorded; Windows Desktop POC required before release
+- **Status:** Implemented locally — isolated WSL/Desktop and GUI verification recorded; final release verification and delivery pending
 - **Date:** 2026-11-22
 - **Owner:** chat-to-codex broker/MCP and Windows GUI (`chat-to-codex-gui`); GUI integration is mandatory for MVP
 - **Related:** SPEC-004, CHANGE-014/015/016/017
@@ -127,4 +127,4 @@ responses and old CLI behavior are unchanged, including for `a94301e` clients.
 - **Desktop interoperability is a POC outcome, not an assumption:** record whether the user can discover and continue a completed externally created thread in the separate Codex Desktop app. This does **not** defer the required Windows C2C GUI integration.
 - Windows-native execution, remotely triggered approval, mobile approval, interactive permission escalation, a scheduler, parallel C2C agent turns and automatic worktree creation are out of scope. The explicitly reviewed Windows GUI Approve/Reject flow **is** mandatory for MVP.
 
-Implementation is authorized on the basis of the recorded S0 evidence and owner decisions. Windows Desktop interoperability remains unverified and must be tested before release; local approval per agent turn remains required.
+Implementation is authorized on the basis of the recorded S0 evidence and owner decisions. In the isolated WSL-agent POC, a completed external session appeared, opened and accepted a follow-up. An externally active session was locked as open in another app and showed no live progress; after the external writer exited, Retry showed its completed result. A new session was not immediately visible in an already-running test Desktop and appeared after restart. These are observed limitations, not a general live-handoff guarantee; see [the Windows/WSL follow-up](../verification/artifacts/change-019/windows-wsl-followup-2026-11-23.md). Local approval per C2C agent turn remains required.
