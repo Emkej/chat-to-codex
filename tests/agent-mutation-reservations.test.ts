@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TargetReservations } from "../src/broker/target-reservations.js";
+import { AgentRequestService } from "../src/agent-requests/service.js";
+import { AgentRequestStore } from "../src/agent-requests/store.js";
 import { Workspace } from "../src/workspace/manager.js";
 import { WriteRequestService } from "../src/write-requests/service.js";
 import { WriteRequestStore } from "../src/write-requests/store.js";
@@ -14,6 +16,39 @@ afterEach(() => { for (const dir of dirs.splice(0)) cleanup(dir); });
 function temporary(name: string): string { const dir = makeTmpDir(name); dirs.push(dir); return dir; }
 
 describe("agent and existing mutation reservations", () => {
+  it.each(["patch", "command"] as const)("blocks a competing %s while the agent is starting", async kind => {
+    const root = temporary("agent-race-workspace"), state = temporary("agent-race-state");
+    fs.writeFileSync(path.join(root, "file.txt"), "before\n");
+    const workspace = new Workspace(root), reservations = new TargetReservations();
+    let releaseInitialization!: () => void;
+    const gate = new Promise<void>(resolve => { releaseInitialization = resolve; });
+    const agent = new AgentRequestService({ store: new AgentRequestStore(state), reservations,
+      resolveTarget: () => ({ root: workspace.root }),
+      factory: () => ({ initialize: async () => { await gate; throw new Error("synthetic startup stop"); },
+        close: () => {}, request: async () => ({}) }) });
+    agent.initialize();
+    const writes = new WriteRequestService({ store: new WriteRequestStore(state), resolveTarget: id => ({ workspace, workspaceId: id }), protectedRoots: [state], reservations });
+    const commands = new CommandRequestService({ store: new CommandRequestStore(state), resolveTarget: id => ({ workspace, workspaceId: id }), reservations });
+    await commands.initialize();
+    try {
+      const competing = kind === "patch"
+        ? await writes.createManualRequest({ workspaceId: "ws", patch: "--- a/file.txt\n+++ b/file.txt\n@@ -1 +1 @@\n-before\n+after\n" })
+        : await commands.create({ workspaceId: "ws", argv: [process.execPath, "-e", "process.exit(0)"], reason: "synthetic" });
+      const request = agent.create({ workspaceId: "ws", prompt: "synthetic", model: "luna", effort: "low" });
+      const starting = agent.approve(request.id);
+      const attempt = kind === "patch" ? writes.approveManualRequest(competing.id) : commands.approve(competing.id);
+      await expect(attempt).rejects.toMatchObject({ code: kind === "patch" ? "WRITE_TARGET_BUSY" : "COMMAND_BUSY" });
+      expect(fs.readFileSync(path.join(root, "file.txt"), "utf8")).toBe("before\n");
+      expect(kind === "patch" ? (await writes.getRequest(competing.id)).status : commands.get(competing.id).status).toBe("pending");
+      releaseInitialization();
+      await expect(starting).rejects.toThrow("synthetic startup stop");
+    } finally {
+      releaseInitialization();
+      agent.close();
+      await commands.close();
+    }
+  });
+
   it("rejects a patch while an agent owns its target without consuming the pending request", async () => {
     const root = temporary("reservation-workspace"), state = temporary("reservation-state");
     fs.writeFileSync(path.join(root, "file.txt"), "before\n");

@@ -5,12 +5,12 @@ import { TargetReservations } from "../src/broker/target-reservations.js";
 import { AppServerUncertainError, type AppServerNotification } from "../src/agent-requests/app-server.js";
 import { makeTmpDir } from "./helpers.js";
 
-function fixture(uncertain = false, unsafeSandbox = false, onProgress?: () => void) {
+function fixture(uncertain = false, unsafeSandbox = false, onProgress?: () => void, resolveTarget = () => ({ root: "/workspace" })) {
   const store = new AgentRequestStore(makeTmpDir("agent-lifecycle"));
   const reservations = new TargetReservations();
   let emit!: (event: AppServerNotification) => void;
   const calls: string[] = [];
-  const service = new AgentRequestService({ store, reservations, resolveTarget: () => ({ root: "/workspace" }), onProgress,
+  const service = new AgentRequestService({ store, reservations, resolveTarget, onProgress,
     factory: callback => {
       emit = callback;
       return { initialize: async () => {}, close: () => {}, request: async method => {
@@ -109,6 +109,22 @@ describe("agent lifecycle", () => {
     expect(f.calls.filter(method => method === 'model/list')).toHaveLength(2);
   });
 
+  it.each([
+    { model: "unavailable", effort: "low" },
+    { model: "luna", effort: "unavailable" },
+  ])("rejects unsupported model or effort before starting a thread: $model / $effort", async selection => {
+    const f = fixture();
+    const request = f.service.create({ workspaceId: "ws", prompt: "synthetic", ...selection });
+    await expect(f.service.approve(request.id)).rejects.toMatchObject({ code: "AGENT_MODEL_INVALID" });
+    expect(f.calls).not.toContain("thread/start");
+    expect(f.calls).not.toContain("turn/start");
+    expect(f.service.get(request.id).status).toBe("failed");
+    const release = f.reservations.tryMutation("/workspace");
+    expect(release).toBeTypeOf("function");
+    release!();
+    f.service.close();
+  });
+
   it("fails closed before turn/start when the returned sandbox policy is unsafe", async () => {
     const f = fixture(false, true), request = f.create();
     await expect(f.service.approve(request.id)).rejects.toMatchObject({ code: "AGENT_POLICY_UNAVAILABLE" });
@@ -130,6 +146,22 @@ describe("agent lifecycle", () => {
     vi.spyOn(f.store, 'size', 'get').mockReturnValue(1024);
     expect(() => f.create()).toThrowError(expect.objectContaining({ code: 'AGENT_CAPACITY_REACHED' }));
     expect(f.service.get(existing.id).status).toBe('pending');
+  });
+
+  it("rejects an unknown or changed target without starting an agent", async () => {
+    let root: string | undefined = "/workspace";
+    const f = fixture(false, false, undefined, () => {
+      if (!root) throw new Error("Unknown target");
+      return { root };
+    });
+    const request = f.create();
+    root = "/different-workspace";
+    await expect(f.service.approve(request.id)).rejects.toMatchObject({ code: "AGENT_TARGET_CHANGED" });
+    root = undefined;
+    expect(() => f.create()).toThrow("Unknown target");
+    expect(f.calls).toEqual([]);
+    expect(f.service.get(request.id).status).toBe("pending");
+    f.service.close();
   });
 
   it("observes a known native turn on restart without treating the snapshot as proof of inactivity", async () => {
