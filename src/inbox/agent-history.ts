@@ -19,8 +19,9 @@ function parseCursor(raw: string): Cursor {
 export async function historyWithAgents(writes: WriteRequestService, commands: CommandRequestService, agents: AgentRequestService,
   options: { kind?: 'patch' | 'command' | 'agent'; workspace?: string; failures?: boolean; limit: number; cursor?: string }, budget: WriteReadBudget, now: number) {
   if (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > 100 || (options.workspace !== undefined && (!options.workspace || options.workspace.length > 4096))) throw new Error('Invalid history filter');
-  const revision = agents.revision(), prior = options.cursor ? parseCursor(options.cursor) : undefined;
-  const records = options.kind && options.kind !== 'agent' ? [] : agents.list();
+  const includeAgents = options.kind === undefined || options.kind === 'agent';
+  const revision = includeAgents ? agents.revision() : undefined, prior = options.cursor ? parseCursor(options.cursor) : undefined;
+  const records = includeAgents ? agents.list() : [];
   const rows: AgentRow[] = [];
   for (const record of records) {
     budget.check();
@@ -34,7 +35,7 @@ export async function historyWithAgents(writes: WriteRequestService, commands: C
   const old = options.kind === 'agent' ? { requests: [] as HistoryItem[], has_more: false } :
     await historyPage(writes, commands, { ...options, kind: options.kind }, budget, now);
   budget.check();
-  if (revision !== agents.revision()) throw new Error('Agent history changed during observation');
+  if (includeAgents && revision !== agents.revision()) throw new Error('Agent history changed during observation');
   const combined = [...old.requests, ...rows].sort(compare), selected = combined.slice(0, options.limit), last = selected.at(-1);
   const hasMore = old.has_more || combined.length > options.limit;
   return { schema_version: 1, requests: selected, has_more: hasMore,

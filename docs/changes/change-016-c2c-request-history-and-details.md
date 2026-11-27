@@ -82,6 +82,8 @@ A 30-day collection makes full scans potentially heavier. Use incremental file v
 4. **S4a — Patch startup and maintenance repair — Completed:** initialize lazy cleanup at broker startup and avoid materializing retained patch bodies during cleanup and ordinary receipt listing. [Verification](../verification/artifacts/change-016/s4a-validation.md).
 5. **S4 — Docs and smoke — Completed:** align the canonical documentation and verify the installed Windows/WSL patch workflow. [Verification](../verification/artifacts/change-016/s4-validation.md).
 
+**2026-11-27 filtered-history follow-up:** Patch- and command-only history no longer depends on agent revisions when no agent rows are selected; agent-only and mixed history retain revision validation. [Verification](../verification/artifacts/change-016/agent-history-filter-revision.md).
+
 Implementation and local commits on `main` are authorized. Installation, deployment, and pushing require separate authorization.
 
 ## 9. Acceptance criteria
