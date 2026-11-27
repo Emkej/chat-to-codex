@@ -135,4 +135,3 @@ export async function readInbox(options: { id?: string; diff?: boolean; statusOn
     throw unavailable();
   } finally { clearTimeout(timer); controller.abort(); options.signal?.removeEventListener('abort', cancel); }
 }
-
