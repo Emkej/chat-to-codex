@@ -1,6 +1,6 @@
 import type { Command } from 'commander';
 import type { Writable } from 'node:stream';
-import { observedRuntime, verifyObservedRuntime } from './inbox.js';
+import { observedRuntime, verifyObservedRuntime } from './inbox-client.js';
 
 const CONNECT_TIMEOUT_MS = 5_000;
 const IDLE_TIMEOUT_MS = 45_000;

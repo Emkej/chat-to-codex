@@ -7,7 +7,7 @@ import type { WriteRequestDetails } from "../write-requests/service.js";
 import type { WriteRequestReceipt } from "../write-requests/types.js";
 import { CommandRequestCliError, commandRequestAction, describeCommand, listPendingCommands, printCommandAction } from "./command-requests.js";
 import { escapeTerminalText, terminalSafeJson } from "../terminal/escape.js";
-import { observedRuntime, verifyObservedRuntime } from "./inbox.js";
+import { observedRuntime, verifyObservedRuntime } from "./inbox-client.js";
 import { agentRequestAction, confirmAgent, describeAgent } from "./agent-requests.js";
 
 async function actionRuntime(existingOnly: boolean, expectedInstallation?: string): Promise<RuntimeState> {

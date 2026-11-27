@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { validateInput } from '../command-requests/types.js';
 import { terminalSafeJson } from '../terminal/escape.js';
-import { agentDetail, boundedFetch, InboxError, observedRuntime, unavailable, verifyObservedRuntime } from './inbox.js';
+import { agentDetail } from '../inbox/contract.js';
+import { boundedFetch, InboxError, observedRuntime, unavailable, verifyObservedRuntime } from './inbox-client.js';
 
 const timestamp = z.string().refine(value => Number.isFinite(Date.parse(value)));
 const id = z.string().regex(/^(wr|cr|ar)_[a-f0-9]{24}$/);

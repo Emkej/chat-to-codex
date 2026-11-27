@@ -1,6 +1,6 @@
 import type { Command } from 'commander';
 import { z } from 'zod';
-import { boundedFetch, observedRuntime, verifyObservedRuntime } from './inbox.js';
+import { boundedFetch, observedRuntime, verifyObservedRuntime } from './inbox-client.js';
 import { terminalSafeJson } from '../terminal/escape.js';
 
 const cursor = z.string().regex(/^[a-f0-9]{32}-[0-9]{1,15}$/);

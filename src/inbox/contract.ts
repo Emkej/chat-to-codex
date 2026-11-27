@@ -1,6 +1,16 @@
 import type { CommandRecord } from '../command-requests/types.js';
 import type { WriteRequestRecord } from '../write-requests/types.js';
 import type { AgentMetadata } from '../agent-requests/store.js';
+import { z } from 'zod';
+
+const detailTimestamp = z.string().refine(value => Number.isFinite(Date.parse(value)));
+const agentDetailBase = { request_id: z.string().regex(/^(wr|cr|ar)_[a-f0-9]{24}$/), workspace_id: z.string().min(1).max(4096),
+  worktree_id: z.string().min(1).max(4096).optional(), created_at: detailTimestamp, expires_at: detailTimestamp.optional(),
+  resolved_at: detailTimestamp.optional(), resolution_code: z.string().max(100).optional() };
+/** Agent detail returned by the local inbox and history contracts. */
+export const agentDetail = z.object({ ...agentDetailBase, kind: z.literal('agent'), status: z.enum(['pending','starting','running','completed','failed','interrupted','unknown','rejected','expired']),
+  expires_at: detailTimestamp, target_root: z.string().min(1).max(4096), prompt: z.string().min(1).max(65536), model: z.string().min(1).max(256), effort: z.string().min(1).max(128),
+  sandbox: z.literal('workspace-write'), privilege_warning: z.string().min(1).max(2000), inactive_verified_at: detailTimestamp.optional(), summary: z.string().max(8192).optional(), review_token: z.string().regex(/^[a-f0-9]{64}$/).optional(), target_dirty: z.boolean().nullable().optional(), native_observed_status: z.enum(['inProgress','completed','failed','interrupted']).optional(), progress: z.object({ phase: z.enum(['working','command','file_change','message']), completed_items: z.number().int().min(0).max(9999) }).strict().optional() }).strict();
 
 export interface InboxItem {
   kind: 'patch' | 'command' | 'agent'; request_id: string; status: 'pending'; workspace_id: string;

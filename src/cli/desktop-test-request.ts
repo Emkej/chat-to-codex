@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { Command } from 'commander';
-import { observedRuntime, verifyObservedRuntime } from './inbox.js';
+import { observedRuntime, verifyObservedRuntime } from './inbox-client.js';
 import { adminFetch } from '../process/daemon.js';
 
 // Fixed test data only: no caller-provided paths, patch contents or commands.

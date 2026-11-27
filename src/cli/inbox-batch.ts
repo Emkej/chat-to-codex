@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { InboxError, readInbox } from './inbox.js';
+import { InboxError, readInbox } from './inbox-client.js';
 import { terminalSafeJson } from '../terminal/escape.js';
 
 type Receipt = { request: { request_id: string; status: string; expires_at?: string; inactive_verified_at?: string } };

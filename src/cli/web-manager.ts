@@ -1,6 +1,6 @@
 import type { Command } from "commander";
 import { adminFetch } from "../process/daemon.js";
-import { observedRuntime, verifyObservedRuntime } from "./inbox.js";
+import { observedRuntime, verifyObservedRuntime } from "./inbox-client.js";
 import path from "node:path";
 import type { WebForwardOptions } from "../web-manager/ssh-forward.js";
 
