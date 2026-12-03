@@ -34,6 +34,44 @@ function childFixture() {
 }
 
 describe("command domain and exact runner", () => {
+  it("invalidates an intermediate snapshot even when the tail returns to its baseline", async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = childFixture(), notify = vi.fn();
+      const run = runCommand([process.execPath], '.', {spawnProcess: fake.spawnProcess, onOutput: notify});
+      fake.child.emit('spawn');
+      fake.child.stdout.write(Buffer.alloc(OUTPUT_BYTES + 1, 97));
+      await vi.advanceTimersByTimeAsync(2000);
+      notify.mockClear();
+      fake.child.stdout.write('b');
+      expect(run.snapshot()?.stdout.text.endsWith('b')).toBe(true);
+      fake.child.stdout.write(Buffer.alloc(OUTPUT_BYTES, 97));
+      expect(run.snapshot()?.stdout.text.endsWith('a')).toBe(true);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(notify).toHaveBeenCalledTimes(1);
+      await run.interrupt('BROKER_SHUTDOWN');
+    } finally { vi.useRealTimers(); }
+  });
+  it("suppresses unchanged tails after coalescing while reporting either stream and truncation", async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = childFixture(), notify = vi.fn();
+      const run = runCommand([process.execPath], '.', {spawnProcess: fake.spawnProcess, onOutput: notify});
+      fake.child.emit('spawn');
+      fake.child.stdout.write(Buffer.alloc(OUTPUT_BYTES, 97));
+      await vi.advanceTimersByTimeAsync(2000); expect(notify).toHaveBeenCalledTimes(1);
+      fake.child.stdout.write('a'); // first overflow changes the truncation flag
+      await vi.advanceTimersByTimeAsync(2000); expect(notify).toHaveBeenCalledTimes(2);
+      fake.child.stdout.write('a'); fake.child.stdout.write('a');
+      expect(run.snapshot()?.stdout.text.endsWith('a')).toBe(true);
+      await vi.advanceTimersByTimeAsync(2000); expect(notify).toHaveBeenCalledTimes(2);
+      fake.child.stdout.write('b'); fake.child.stdout.write(Buffer.alloc(OUTPUT_BYTES, 97));
+      await vi.advanceTimersByTimeAsync(2000); expect(notify).toHaveBeenCalledTimes(2);
+      fake.child.stderr.write('changed');
+      await vi.advanceTimersByTimeAsync(2000); expect(notify).toHaveBeenCalledTimes(3);
+      await run.interrupt('BROKER_SHUTDOWN');
+    } finally { vi.useRealTimers(); }
+  });
   it("coalesces changed output at two seconds and invalidates on finish", async () => {
     vi.useFakeTimers();
     try {

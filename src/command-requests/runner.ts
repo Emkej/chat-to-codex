@@ -37,9 +37,18 @@ export function runCommand(argv: string[], cwd: string, options: RunnerOptions =
   let exitCode: number | null = null, exitSignal: string | null = null;
   let stopping: Promise<void> | undefined;
   let outputTimer: ReturnType<typeof setTimeout> | undefined;
+  let outputBaseline: { stdout: ReturnType<OutputTail["checkpoint"]>; stderr: ReturnType<OutputTail["checkpoint"]> } | undefined;
+  let observedIntermediate = false;
   function outputChanged(): void {
     if (!options.onOutput || outputTimer) return;
-    outputTimer = setTimeout(() => { outputTimer = undefined; options.onOutput?.(); }, 2000);
+    outputTimer = setTimeout(() => {
+      outputTimer = undefined;
+      const baseline = outputBaseline;
+      outputBaseline = undefined;
+      const observed = observedIntermediate;
+      observedIntermediate = false;
+      if (baseline && (observed || out.changedSince(baseline.stdout) || err.changedSince(baseline.stderr))) options.onOutput?.();
+    }, 2000);
     outputTimer.unref();
   }
   const deadline = setTimeout(() => { void interrupt("COMMAND_TIMEOUT"); }, options.timeoutMs ?? EXECUTION_TIMEOUT_MS);
@@ -117,7 +126,12 @@ export function runCommand(argv: string[], cwd: string, options: RunnerOptions =
     child.on("close", () => { if (!finished) { closed = true; complete(); } });
     for (const [stream, tail, isOut] of [[child.stdout, out, true], [child.stderr, err, false]] as const) {
       if (!stream) { captureError = true; continue; }
-      stream.on("data", (chunk: Buffer) => { if (!finished && tail.append(chunk)) outputChanged(); });
+      stream.on("data", (chunk: Buffer) => {
+        if (finished || !chunk.length) return;
+        if (options.onOutput && !outputBaseline) outputBaseline = { stdout: out.checkpoint(), stderr: err.checkpoint() };
+        tail.append(chunk);
+        outputChanged();
+      });
       stream.on("end", () => { if (isOut) stdoutEnded = true; else stderrEnded = true; complete(); });
       stream.on("error", () => { captureError = true; void interrupt("COMMAND_OUTPUT_INCOMPLETE"); });
       stream.on("close", () => {
@@ -127,5 +141,10 @@ export function runCommand(argv: string[], cwd: string, options: RunnerOptions =
       });
     }
   } catch { accept(null); finish("failed", "COMMAND_SPAWN_FAILED"); }
-  return { started, done, interrupt, snapshot: () => finished ? undefined : { stdout: out.snapshot(), stderr: err.snapshot() } };
+  return { started, done, interrupt, snapshot: () => {
+    if (finished) return undefined;
+    if (outputBaseline && !observedIntermediate &&
+        (out.changedSince(outputBaseline.stdout) || err.changedSince(outputBaseline.stderr))) observedIntermediate = true;
+    return { stdout: out.snapshot(), stderr: err.snapshot() };
+  } };
 }
