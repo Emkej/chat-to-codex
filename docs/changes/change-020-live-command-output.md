@@ -61,6 +61,7 @@ Use the existing verification-artifact location for focused evidence without sec
 | S1 | Completed | Implement the end-to-end broker, CLI, native and desktop contract in §§3–4; verify A1–A6 with focused tests. |
 | S2 | In progress | Run the Windows/WSL smoke and resource measurements in A7; partial results and remaining measurements are recorded in [implementation evidence](../verification/artifacts/change-020/implementation.md). |
 | S2a | Completed | Reduce the measured near-cap refresh cost with a two-second interval and behavior-preserving safe-text rendering; verify the focused repair. |
+| S2b | Completed | Reduce initial output rendering after release measurement; preserve full explicit display, search and copy, and repeat the isolated release memory comparison. |
 | S3 | Planned | Complete documentation, final validation and local closeout. |
 
 Execution: backend `/home/emkej/projects/chat-to-codex` on `main` at `0f08482f45a1cdc34107c99cf460abb2807c7140`; GUI `J:/projects/chat-to-codex-gui` on `main` at `84dcc5112c77306522b2c1c010797784af57f36c`. Dirty-path manifests: `docs/verification/artifacts/change-020/task-ownership.json` in the backend and `work/change-020/gui-ownership.json` in the GUI. Tracker: `/mnt/c/Users/emkej/.codex/workflows/scripts/track_dirty_paths.py` (backend), `C:/Users/emkej/.codex/workflows/scripts/track_dirty_paths.py` (GUI). Continuations: 0; compactions: 0; failed validation attempts: 0; owner decisions: 0.
