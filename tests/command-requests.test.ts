@@ -34,6 +34,22 @@ function childFixture() {
 }
 
 describe("command domain and exact runner", () => {
+  it("coalesces changed output at two seconds and invalidates on finish", async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = childFixture(), notify = vi.fn();
+      const run = runCommand([process.execPath], '.', {spawnProcess: fake.spawnProcess, onOutput: notify});
+      fake.child.emit('spawn');
+      fake.child.stdout.write('a'); fake.child.stderr.write('b');
+      await vi.advanceTimersByTimeAsync(1999); expect(notify).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1); expect(notify).toHaveBeenCalledTimes(1);
+      fake.child.stdout.write('c'); fake.child.stdout.write('d');
+      await vi.advanceTimersByTimeAsync(2000); expect(notify).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(4000); expect(notify).toHaveBeenCalledTimes(2);
+      await run.interrupt('BROKER_SHUTDOWN');
+      expect(notify).toHaveBeenCalledTimes(3); expect(run.snapshot()).toBeUndefined();
+    } finally { vi.useRealTimers(); }
+  });
   it("creation does not execute; records are owner-only and immutable copies", async () => {
     const f = await fixture();
     const marker = path.join(f.root, "executed");

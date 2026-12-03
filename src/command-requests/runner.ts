@@ -39,7 +39,7 @@ export function runCommand(argv: string[], cwd: string, options: RunnerOptions =
   let outputTimer: ReturnType<typeof setTimeout> | undefined;
   function outputChanged(): void {
     if (!options.onOutput || outputTimer) return;
-    outputTimer = setTimeout(() => { outputTimer = undefined; options.onOutput?.(); }, 1000);
+    outputTimer = setTimeout(() => { outputTimer = undefined; options.onOutput?.(); }, 2000);
     outputTimer.unref();
   }
   const deadline = setTimeout(() => { void interrupt("COMMAND_TIMEOUT"); }, options.timeoutMs ?? EXECUTION_TIMEOUT_MS);

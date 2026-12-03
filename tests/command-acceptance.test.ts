@@ -22,12 +22,12 @@ async function fixture() {
 describe.skipIf(process.platform !== "linux")("Linux command acceptance", () => {
   it("exposes non-destructive live streams and invalidates their availability at finish", async () => {
     const changed = vi.fn();
-    const source = "process.stdout.write('out');process.stderr.write('err');setTimeout(()=>process.exit(0),1400)";
+    const source = "process.stdout.write('out');process.stderr.write('err');setTimeout(()=>process.exit(0),2600)";
     const run = runCommand([process.execPath, "-e", source], makeTmpDir("command-snapshot"), { onOutput: changed });
     await run.started;
     await vi.waitFor(() => expect(run.snapshot()?.stdout.text).toBe('out'));
     expect(run.snapshot()?.stderr.text).toBe('err');
-    await vi.waitFor(() => expect(changed).toHaveBeenCalled(), { timeout: 2000 });
+    await vi.waitFor(() => expect(changed).toHaveBeenCalled(), { timeout: 3000 });
     const result = await run.done;
     expect(run.snapshot()).toBeUndefined();
     expect(result.result).toMatchObject({ stdout: 'out', stderr: 'err' });
