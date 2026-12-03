@@ -19,4 +19,6 @@
 
 The implementation and local smoke are complete. Performance numbers above are indicative single-run samples, not a long-duration benchmark; expanding or searching the full streams can increase transient cost. Release and installation remain separate gates. No push, production installation or deployment was performed.
 
-Cleanup: task-created WSL broker state and wrapper were removed after stopping the test processes. Automatic policy review rejected the Windows cleanup command without a more specific reason; the disposable test copy `J:/projects/chat-to-codex-gui/work/change-020-smoke` and test app-data directory `%APPDATA%/dev.chat-to-codex.change020smoke` remain. The test copy contains a junction to the real `node_modules`; preserve the junction target when cleaning it up.
+Cleanup: task-created WSL broker state and wrapper were removed after stopping the test processes. Automatic policy review rejected the Windows cleanup command without a more specific reason; the user subsequently removed the disposable test copy `J:/projects/chat-to-codex-gui/work/change-020-smoke` and test app-data directory `%APPDATA%/dev.chat-to-codex.change020smoke`. Both were verified absent and the real GUI `node_modules` junction target was verified present.
+
+Review follow-up: GUI event routing was corrected so output invalidations do not refresh an agent detail and agent progress does not refresh a command detail. Both combinations reproduced before the fix and are covered by regression tests; the GUI test suite passed 118 tests and `npm run build` passed.
