@@ -11,15 +11,22 @@ export class OutputTail {
   private bytes = Buffer.alloc(0);
   truncated = false;
   constructor(private readonly cap: number) {}
-  append(chunk: Buffer): void {
+  append(chunk: Buffer): boolean {
     const total = this.bytes.length + chunk.length;
+    const previous = this.bytes;
+    const wasTruncated = this.truncated;
     if (total > this.cap) this.truncated = true;
     this.bytes = chunk.length >= this.cap
       ? Buffer.from(chunk.subarray(chunk.length - this.cap))
       : Buffer.concat([this.bytes.subarray(Math.max(0, total - this.cap)), chunk]);
+    return this.truncated !== wasTruncated || !this.bytes.equals(previous);
+  }
+  snapshot(): { text: string; truncated: boolean; responseTruncated: boolean } {
+    const decoded = utf8Tail(this.bytes.toString("utf8"), this.cap);
+    return { text: decoded.text, truncated: this.truncated, responseTruncated: decoded.truncated };
   }
   take(): string {
-    const text = utf8Tail(this.bytes.toString("utf8"), this.cap).text;
+    const text = this.snapshot().text;
     this.bytes = Buffer.alloc(0);
     return text;
   }

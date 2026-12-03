@@ -44,9 +44,14 @@ export function createInboxAdminRouter(writes: WriteRequestService, commands: Co
         }
         if ((kind !== 'patch' && kind !== 'command') || typeof id !== 'string' || !(kind === 'patch' ? /^wr_[a-f0-9]{24}$/.test(id) : COMMAND_ID.test(id))) throw new Error('Invalid request');
         const selector = kind === 'patch' ? 'diff' : 'output';
-        if (Object.keys(req.query).some(k => !['deadline', 'at', selector].includes(k)) || (req.query[selector] !== undefined && req.query[selector] !== 'true')) throw new Error('Invalid selector');
+        if (Object.keys(req.query).some(k => !['deadline', 'at', selector, ...(kind === 'command' ? ['live_output'] : [])].includes(k)) || (req.query[selector] !== undefined && req.query[selector] !== 'true') || (req.query.live_output !== undefined && req.query.live_output !== 'true')) throw new Error('Invalid selector');
         const detail = await historyDetail(writes, commands, kind, id, req.query[selector] === 'true', budget, Date.now());
-        const serialized = JSON.stringify(detail);
+        const snapshot = kind === 'command' && detail.status === 'running' && req.query.live_output === 'true' ? commands.liveOutput(id) : undefined;
+        const live = kind === 'command' && detail.status === 'running' && req.query.live_output === 'true'
+          ? { live_output: snapshot ? { state: 'available', stdout: snapshot.stdout.text, stderr: snapshot.stderr.text,
+              stdout_truncated: snapshot.stdout.truncated, stderr_truncated: snapshot.stderr.truncated,
+              stdout_response_truncated: snapshot.stdout.responseTruncated, stderr_response_truncated: snapshot.stderr.responseTruncated } : { state: 'unavailable' } } : {};
+        const serialized = JSON.stringify({ ...detail, ...live });
         budget.check();
         if (detail.status !== 'running' && (!detail.resolved_at || Date.parse(detail.resolved_at) + HISTORY_RETENTION_MS <= Date.now())) throw new Error('History record unavailable');
         return void res.type('json').send(serialized);

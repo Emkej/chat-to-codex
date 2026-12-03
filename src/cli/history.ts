@@ -37,13 +37,16 @@ const command = z.object({ ...detailBase, kind: z.literal('command'), status: co
   exit_code: z.number().int().safe().nullable().optional(), signal: z.string().nullable().optional(),
   stdout: z.string().refine(v => Buffer.byteLength(v) <= 256 * 1024).optional(), stderr: z.string().refine(v => Buffer.byteLength(v) <= 256 * 1024).optional(),
   stdout_truncated: z.boolean().optional(), stderr_truncated: z.boolean().optional(), stdout_response_truncated: z.boolean().optional(), stderr_response_truncated: z.boolean().optional(),
-  output_incomplete: z.boolean().optional(), termination: z.enum(['group', 'leader', 'absent', 'different', 'unavailable']).optional() }).strict();
+  output_incomplete: z.boolean().optional(), termination: z.enum(['group', 'leader', 'absent', 'different', 'unavailable']).optional(),
+  live_output: z.discriminatedUnion('state', [z.object({ state: z.literal('unavailable') }).strict(), z.object({ state: z.literal('available'),
+    stdout: z.string().refine(v => Buffer.byteLength(v) <= 256 * 1024), stderr: z.string().refine(v => Buffer.byteLength(v) <= 256 * 1024),
+    stdout_truncated: z.boolean(), stderr_truncated: z.boolean(), stdout_response_truncated: z.boolean(), stderr_response_truncated: z.boolean() }).strict()]).optional() }).strict();
 
-export interface ReadHistoryOptions { id?: string; diff?: boolean; output?: boolean; kind?: string; workspace?: string; failures?: boolean; limit?: string; cursor?: string; expectedInstallation?: string; signal?: AbortSignal }
+export interface ReadHistoryOptions { id?: string; diff?: boolean; output?: boolean; liveOutput?: boolean; kind?: string; workspace?: string; failures?: boolean; limit?: string; cursor?: string; expectedInstallation?: string; signal?: AbortSignal }
 export async function readHistory(options: ReadHistoryOptions): Promise<string> {
   const invalid = () => new InboxError('INBOX_INVALID_ARGUMENT', 'Invalid history arguments.');
   if ((options.id !== undefined && !id.safeParse(options.id).success) || (options.diff && !options.id?.startsWith('wr_')) ||
-    (options.output && !options.id?.startsWith('cr_')) || (options.id && (options.kind || options.workspace || options.failures || options.limit || options.cursor)) ||
+    ((options.output || options.liveOutput) && !options.id?.startsWith('cr_')) || (options.id && (options.kind || options.workspace || options.failures || options.limit || options.cursor)) ||
     (options.kind !== undefined && options.kind !== 'patch' && options.kind !== 'command' && options.kind !== 'agent') ||
     (options.workspace !== undefined && (!options.workspace || options.workspace.length > 4096)) ||
     (options.limit !== undefined && (!/^[1-9]\d{0,2}$/.test(options.limit) || Number(options.limit) > 100)) ||
@@ -61,7 +64,7 @@ export async function readHistory(options: ReadHistoryOptions): Promise<string> 
     let result: unknown;
     if (options.id) {
       const kind = options.id.startsWith('wr_') ? 'patch' : options.id.startsWith('cr_') ? 'command' : 'agent';
-      if (options.diff) query.set('diff', 'true'); if (options.output) query.set('output', 'true');
+      if (options.diff) query.set('diff', 'true'); if (options.output) query.set('output', 'true'); if (options.liveOutput) query.set('live_output', 'true');
       const raw = await boundedFetch(runtime, `/admin/inbox/history/${kind}/${options.id}?${query}`, controller.signal);
       const parsed = kind === 'patch' ? patch.safeParse(raw) : kind === 'command' ? command.safeParse(raw) : agentDetail.safeParse(raw);
       if (!parsed.success || parsed.data.request_id !== options.id || !parsed.data.request_id.startsWith(kind === 'patch' ? 'wr_' : kind === 'command' ? 'cr_' : 'ar_')) throw new InboxError('INBOX_INVALID_RESPONSE', 'Invalid history detail.');
@@ -69,6 +72,8 @@ export async function readHistory(options: ReadHistoryOptions): Promise<string> 
       if (!['running', 'starting', 'unknown'].includes(detail.status) && !detail.resolved_at) throw new InboxError('INBOX_INVALID_RESPONSE', 'Incomplete history detail.');
       if (detail.kind === 'patch' && !options.diff && detail.diff !== undefined) throw new InboxError('INBOX_INVALID_RESPONSE', 'Unexpected patch body.');
       if (detail.kind === 'command') {
+        if (detail.live_output && (!options.liveOutput || detail.status !== 'running')) throw new InboxError('INBOX_INVALID_RESPONSE', 'Unexpected live output.');
+        if (options.liveOutput && detail.status === 'running' && !detail.live_output) throw new InboxError('INBOX_INVALID_RESPONSE', 'Missing live output state.');
         try { validateInput(detail.argv, detail.cwd, detail.reason); } catch { throw new InboxError('INBOX_INVALID_RESPONSE', 'Invalid command detail.'); }
         if (!options.output && (detail.stdout !== undefined || detail.stderr !== undefined)) throw new InboxError('INBOX_INVALID_RESPONSE', 'Unexpected output.');
         if (detail.status === 'completed' && !detail.started_at) throw new InboxError('INBOX_INVALID_RESPONSE', 'Incomplete command detail.');

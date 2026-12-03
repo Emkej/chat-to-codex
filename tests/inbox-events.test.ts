@@ -19,6 +19,15 @@ const req = {} as Request;
 const asResponse = (res: FakeResponse) => res as unknown as Response;
 
 describe('in-memory invalidation publisher', () => {
+  it('negotiates payload-free output events only for opted-in watchers', () => {
+    const publisher = new InboxEvents(), legacy = new FakeResponse(), modern = new FakeResponse();
+    publisher.subscribe(req, asResponse(legacy));
+    publisher.subscribe({ query: { live_output: '1' } } as unknown as Request, asResponse(modern));
+    publisher.output();
+    expect(legacy.frames).toHaveLength(1);
+    expect(modern.frames).toEqual(['data: {"schema_version":1,"event":"ready","live_output":true}\n\n', 'data: {"schema_version":1,"event":"output"}\n\n']);
+    publisher.close();
+  });
   it('sends progress only to opted-in watchers and preserves old changed semantics', () => {
     const publisher = new InboxEvents(), legacy = new FakeResponse(), modern = new FakeResponse(), changed = vi.fn();
     publisher.subscribe(req, asResponse(legacy));

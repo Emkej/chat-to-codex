@@ -257,6 +257,12 @@ pagination; use `--limit <1-100>` and the returned `next_cursor` with `--cursor`
 for older results. Summaries contain no patch or command output. For a selected
 record use `--history --id <id> --diff` for a retained patch or `--output` for
 the separate retained command tails. Historical detail is local admin only.
+For a running command, `--history --id <command-id> --live-output --json`
+requests separate bounded live tails when available. Add `--output` to receive
+the retained terminal output if the command finishes during the read. An empty
+live stream does not establish that the command is idle. `c2c watch --json
+--live-output` negotiates payload-free output invalidations; a ready frame
+without `live_output: true` means they were not negotiated.
 Records are eligible for 30 days from resolution; physical cleanup is lazy and
 may occur later. Older patch bodies and discarded output prefixes cannot be
 recovered. Public MCP command results remain available for 60 minutes only.

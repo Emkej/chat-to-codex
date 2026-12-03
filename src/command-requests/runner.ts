@@ -13,12 +13,14 @@ export interface CommandRun {
   started: Promise<{ startedAt: string; leader?: LinuxProcessIdentity } | null>;
   done: Promise<RunnerOutcome>;
   interrupt(code: string): Promise<void>;
+  snapshot(): { stdout: ReturnType<OutputTail["snapshot"]>; stderr: ReturnType<OutputTail["snapshot"]> } | undefined;
 }
 export interface RunnerOptions {
   /** Internal test seams only; never exposed through command input. */
   timeoutMs?: number;
   spawnProcess?: (file: string, args: string[], options: SpawnOptions) => ChildProcess;
   terminate?: typeof signalLinuxOwnedProcessGroup;
+  onOutput?: () => void;
 }
 
 /** One exact invocation. Completion and interruption compete once on the JS event loop. */
@@ -34,11 +36,19 @@ export function runCommand(argv: string[], cwd: string, options: RunnerOptions =
   let stdoutEnded = false, stderrEnded = false, closed = false, captureError = false;
   let exitCode: number | null = null, exitSignal: string | null = null;
   let stopping: Promise<void> | undefined;
+  let outputTimer: ReturnType<typeof setTimeout> | undefined;
+  function outputChanged(): void {
+    if (!options.onOutput || outputTimer) return;
+    outputTimer = setTimeout(() => { outputTimer = undefined; options.onOutput?.(); }, 1000);
+    outputTimer.unref();
+  }
   const deadline = setTimeout(() => { void interrupt("COMMAND_TIMEOUT"); }, options.timeoutMs ?? EXECUTION_TIMEOUT_MS);
 
   function finish(status: RunnerOutcome["status"], code?: string, termination?: CommandResult["termination"]): void {
     if (finished) return;
     finished = true;
+    if (outputTimer) clearTimeout(outputTimer);
+    options.onOutput?.();
     if (!spawned) accept(null);
     clearTimeout(deadline);
     const result = !spawned && status === "failed" ? emptyResult() : {
@@ -107,7 +117,7 @@ export function runCommand(argv: string[], cwd: string, options: RunnerOptions =
     child.on("close", () => { if (!finished) { closed = true; complete(); } });
     for (const [stream, tail, isOut] of [[child.stdout, out, true], [child.stderr, err, false]] as const) {
       if (!stream) { captureError = true; continue; }
-      stream.on("data", (chunk: Buffer) => { if (!finished) tail.append(chunk); });
+      stream.on("data", (chunk: Buffer) => { if (!finished && tail.append(chunk)) outputChanged(); });
       stream.on("end", () => { if (isOut) stdoutEnded = true; else stderrEnded = true; complete(); });
       stream.on("error", () => { captureError = true; void interrupt("COMMAND_OUTPUT_INCOMPLETE"); });
       stream.on("close", () => {
@@ -117,5 +127,5 @@ export function runCommand(argv: string[], cwd: string, options: RunnerOptions =
       });
     }
   } catch { accept(null); finish("failed", "COMMAND_SPAWN_FAILED"); }
-  return { started, done, interrupt };
+  return { started, done, interrupt, snapshot: () => finished ? undefined : { stdout: out.snapshot(), stderr: err.snapshot() } };
 }

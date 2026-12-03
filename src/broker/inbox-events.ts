@@ -5,22 +5,24 @@ const HEARTBEAT_MS = 15_000;
 const READY = 'data: {"schema_version":1,"event":"ready"}\n\n';
 const CHANGED = 'data: {"schema_version":1,"event":"changed"}\n\n';
 const PROGRESS = 'data: {"schema_version":1,"event":"progress"}\n\n';
+const OUTPUT = 'data: {"schema_version":1,"event":"output"}\n\n';
 
 /** Bounded, ephemeral invalidations; the request stores remain authoritative. */
 export class InboxEvents {
-  private readonly subscribers = new Map<Response, boolean>();
+  private readonly subscribers = new Map<Response, { progress: boolean; liveOutput: boolean }>();
   private readonly listeners = new Set<() => void>();
   private closed = false;
   subscribe(req: Request, res: Response): void {
     if (this.closed || this.subscribers.size >= MAX_SUBSCRIBERS) { res.status(503).end(); return; }
     res.status(200).set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform',
       Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
-    this.subscribers.set(res, req.query?.progress === '1'); // Subscribe before ready: the client snapshots after ready.
+    const liveOutput = req.query?.live_output === '1';
+    this.subscribers.set(res, { progress: req.query?.progress === '1', liveOutput }); // Subscribe before ready.
     const heartbeat = setInterval(() => this.send(res, ': heartbeat\n\n'), HEARTBEAT_MS);
     heartbeat.unref();
     res.once('error', () => res.destroy());
     res.once('close', () => { clearInterval(heartbeat); this.subscribers.delete(res); });
-    this.send(res, READY);
+    this.send(res, liveOutput ? 'data: {"schema_version":1,"event":"ready","live_output":true}\n\n' : READY);
   }
   changed(): void {
     if (this.closed) return;
@@ -29,7 +31,11 @@ export class InboxEvents {
   }
   progress(): void {
     if (this.closed) return;
-    for (const [res, supportsProgress] of this.subscribers) this.send(res, supportsProgress ? PROGRESS : CHANGED);
+    for (const [res, capabilities] of this.subscribers) this.send(res, capabilities.progress ? PROGRESS : CHANGED);
+  }
+  output(): void {
+    if (this.closed) return;
+    for (const [res, capabilities] of this.subscribers) if (capabilities.liveOutput) this.send(res, OUTPUT);
   }
   onChanged(listener: () => void): () => void {
     if (this.closed) return () => {};

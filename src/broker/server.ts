@@ -459,6 +459,7 @@ export async function startBroker(opts: BrokerOptions = {}): Promise<Broker> {
       try {
         const commands = new CommandRequestService({
           store: new CommandRequestStore(stateDir, () => inboxEvents.changed()),
+          onOutput: () => inboxEvents.output(),
           reservations,
           resolveTarget: (workspaceId, worktreeId) => {
             const target = resolveRegisteredWorkspaceTarget(registry, workspaceId, worktreeId);

@@ -221,6 +221,16 @@ describe('bounded authenticated inbox watch', () => {
     ]);
   });
 
+  it('requires positive live-output negotiation before output events', () => {
+    const output = 'data: {"schema_version":1,"event":"output"}\n\n';
+    const negotiated = 'data: {"schema_version":1,"event":"ready","live_output":true}\n\n';
+    expect(new WatchFrameParser(true, true).push(enc.encode(negotiated + output))).toEqual([
+      { schema_version: 1, event: 'ready', live_output: true }, { schema_version: 1, event: 'output' },
+    ]);
+    expect(() => new WatchFrameParser(true, true).push(enc.encode(ready + output))).toThrow();
+    expect(() => new WatchFrameParser(true).push(enc.encode(negotiated))).toThrow();
+  });
+
   it('fails closed on stopped broker, malformed data, missing heartbeat and cancellation', async () => {
     const state = isolateStateDir();
     await expect(watchInbox()).rejects.toMatchObject({ code: 'WATCH_UNAVAILABLE' });

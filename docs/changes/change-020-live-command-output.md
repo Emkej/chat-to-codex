@@ -1,6 +1,6 @@
 # CHANGE-020: Live Output for Desktop Command Requests
 
-- **Status:** Draft — proposed for review; implementation and release not complete
+- **Status:** Implementation complete; A7 verification and release remain incomplete
 - **Date:** 2026-12-03
 - **Owner:** `chat-to-codex` broker/CLI and `chat-to-codex-gui` Windows desktop
 - **Related:** SPEC-004, CHANGE-014, CHANGE-016, CHANGE-019
@@ -51,3 +51,15 @@ Use the local wire contract and compatibility approach in §3; keep strict parsi
 | A7 | Focused broker/CLI/native/React tests pass, followed by a real Windows/WSL smoke with both streams, reconnect, hidden window and completion. Measure output-to-visible latency, CPU, peak memory, read rate and process count for quiet and sustained near-cap output; compare against ordinary desktop/command execution without live observation. Verify no recurring live reads for quiet output after its trailing update, and no overlapping selected-detail reads or accumulating processes under sustained output. Report methodology and results, including whether the measured latency and incremental resource cost justify the chosen interval. If cost is disproportionate, increase the coalescing interval first. The prototype alone is not this evidence. |
 
 Use the existing verification-artifact location for focused evidence without secrets or full output. If measured latency or resource cost is unacceptable, reassess batching or transport as a separately reviewed change rather than adding polling or a new service.
+
+## 6. Execution ledger
+
+**Owner outcome:** Selected running command details display bounded live stdout and stderr until the authoritative terminal receipt replaces them.
+
+| Slice | State | Boundary and verification |
+| --- | --- | --- |
+| S1 | Completed | Implement the end-to-end broker, CLI, native and desktop contract in §§3–4; verify A1–A6 with focused tests. |
+| S2 | In progress | Run the Windows/WSL smoke and resource measurements in A7; partial results and remaining measurements are recorded in [implementation evidence](../verification/artifacts/change-020/implementation.md). |
+| S3 | Planned | Complete documentation, final validation and local closeout. |
+
+Execution: backend `/home/emkej/projects/chat-to-codex` on `main` at `0f08482f45a1cdc34107c99cf460abb2807c7140`; GUI `J:/projects/chat-to-codex-gui` on `main` at `84dcc5112c77306522b2c1c010797784af57f36c`. Dirty-path manifests: `docs/verification/artifacts/change-020/task-ownership.json` in the backend and `work/change-020/gui-ownership.json` in the GUI. Tracker: `/mnt/c/Users/emkej/.codex/workflows/scripts/track_dirty_paths.py` (backend), `C:/Users/emkej/.codex/workflows/scripts/track_dirty_paths.py` (GUI). Continuations: 0; compactions: 0; failed validation attempts: 0; owner decisions: 0.

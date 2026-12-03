@@ -15,7 +15,7 @@ import { historyPage } from "../src/inbox/history.js";
 import type { WriteRequestService } from "../src/write-requests/service.js";
 import { makeTmpDir } from "./helpers.js";
 
-async function fixture(extra: { now?: () => number; runnerOptions?: RunnerOptions } = {}) {
+async function fixture(extra: { now?: () => number; runnerOptions?: RunnerOptions; onOutput?: () => void } = {}) {
   const root = makeTmpDir("command-workspace"), state = makeTmpDir("commands-state");
   const store = new CommandRequestStore(state);
   const resolveTarget = vi.fn((workspaceId: string, worktreeId?: string) => ({ workspaceId, worktreeId, workspace: new Workspace(root) }));
@@ -137,12 +137,14 @@ describe("command domain and exact runner", () => {
     const probe = await f.create(); expect((await f.service.approve(probe.id)).status).toBe("failed");
   });
   it("terminal persistence failure leaves durable running and blocks further approvals", async () => {
-    const f = await fixture(), r = await f.create(), second = await f.create();
+    const changed = vi.fn(), f = await fixture({onOutput: changed}), r = await f.create(), second = await f.create();
     const update = f.store.update.bind(f.store);
     vi.spyOn(f.store, "update").mockImplementation((r) => { if (r.status === "completed") throw new Error("disk failed"); update(r); });
     await f.service.approve(r.id);
     await new Promise((r) => setTimeout(r, 200));
     expect(f.service.get(r.id).status).toBe("running");
+    expect(f.service.liveOutput(r.id)).toBeUndefined();
+    expect(changed).toHaveBeenCalled();
     await expect(f.service.approve(second.id)).rejects.toMatchObject({ code: "COMMAND_BUSY" });
     await f.service.close();
   });

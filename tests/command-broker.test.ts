@@ -108,6 +108,26 @@ describe("command broker security and public contracts", () => {
     expect(local.status).toBe(200);
     expect(await local.json()).toMatchObject({ stdout: 'result\n', exit_code: 2 });
   });
+  it("exposes running output only through local explicit history opt-in", async () => {
+    broker.registry.register({ root });
+    const c = await client();
+    const created = json(await c.callTool({ name: 'request_command', arguments: { ...command, argv: [process.execPath, '-e', "process.stdout.write('live-out');process.stderr.write('live-err');setTimeout(()=>process.exit(0),1500)"] } }));
+    expect((await admin(`/${created.request_id}/approve`, 'POST')).status).toBe(200);
+    const read = async (selector: string, authenticated = true) => {
+      const at = Date.now();
+      return fetch(broker.localBaseUrl() + `/admin/inbox/history/command/${created.request_id}?deadline=${at + 4000}&at=${at}${selector}`, { headers: authenticated ? { authorization: `Bearer ${broker.adminToken}` } : {} });
+    };
+    expect((await read('&live_output=true', false)).status).not.toBe(200);
+    expect(await (await read('')).json()).not.toHaveProperty('live_output');
+    await vi.waitFor(async () => {
+      const response = await read('&live_output=true');
+      expect(await response.json()).toMatchObject({ status: 'running', live_output: { state: 'available', stdout: 'live-out', stderr: 'live-err', stdout_truncated: false, stderr_truncated: false } });
+    });
+    await vi.waitFor(async () => {
+      const response = await read('&live_output=true&output=true');
+      expect(await response.json()).toMatchObject({ status: 'completed', stdout: 'live-out', stderr: 'live-err' });
+    }, { timeout: 4000 });
+  });
   it("handles zero/one/multiple selection and explicit unknown targets for both tools", async () => {
     const c = await client();
     const getArgs = { request_id: "cr_" + "a".repeat(24) };

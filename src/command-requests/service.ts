@@ -23,6 +23,7 @@ export interface CommandServiceOptions {
   runnerOptions?: RunnerOptions;
   signalLeader?: typeof signalLinuxProcessIdentity;
   reservations?: TargetReservations;
+  onOutput?: () => void;
 }
 export class CommandRequestService {
   private readonly mutex = new LifecycleMutex();
@@ -34,6 +35,9 @@ export class CommandRequestService {
   private catalog?: HistoryCatalog;
   constructor(private readonly options: CommandServiceOptions) {}
   private now(): number { return (this.options.now ?? Date.now)(); }
+  liveOutput(id: string): ReturnType<CommandRun["snapshot"]> {
+    return this.active?.record.id === id ? this.active.run.snapshot() : undefined;
+  }
   private timestamp(): string { return new Date(this.now()).toISOString(); }
   private requireReady(): void {
     if (!this.initialized) throw new CommandRequestError("INTERNAL_ERROR", "Command service is unavailable.");
@@ -277,7 +281,7 @@ export class CommandRequestService {
       if (!release) throw new CommandRequestError("COMMAND_BUSY", "Target is busy with an agent turn.");
       const record: CommandRecord = { ...pending, status: "running", ...(this.options.reservations ? { reservationRoot: cwd.root } : {}) };
       try { this.options.store.update(record); } catch (error) { release(); throw error; } // Durable claim before any process attempt.
-      const run = runCommand(record.argv, cwd.abs, this.options.runnerOptions);
+      const run = runCommand(record.argv, cwd.abs, { ...this.options.runnerOptions, onOutput: this.options.onOutput });
       const settled = run.done.then((outcome) => this.mutex.run(() => this.resolve(record, outcome)));
       this.active = { record, run, settled, release };
       const spawned = await run.started;

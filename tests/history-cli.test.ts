@@ -33,8 +33,14 @@ describe('history CLI', () => {
     expect(detail.request).toMatchObject({ argv: ['echo', 'literal arg'], stdout: 'retained stdout', stderr: 'retained stderr', stdout_truncated: true, stdout_response_truncated: false, exit_code: 1 });
     expect(JSON.parse(await readHistory({ id: commandId, expectedInstallation: installation })).request).not.toHaveProperty('stdout');
     expect(JSON.parse(await readHistory({ failures: true, expectedInstallation: installation })).requests.map((r: {request_id: string}) => r.request_id)).toEqual([commandId]);
+    const runningId = `cr_${'b'.repeat(24)}`;
+    commandStore.create({ id: runningId, kind: 'command', status: 'running', workspaceId: 'ws', argv: ['echo'], cwd: '.', reason: 'check', createdAt: now, expiresAt: now });
+    expect(JSON.parse(await readHistory({ id: runningId, expectedInstallation: installation })).request).not.toHaveProperty('live_output');
+    const running = await run(process.execPath, ['--import', 'tsx', path.resolve('src/cli/index.ts'), 'inbox', '--history', '--id', runningId, '--live-output', '--expected-installation', installation, '--json'], { env: { ...process.env, C2C_STATE_DIR: state } });
+    expect(JSON.parse(running.stdout).request.live_output).toEqual({state: 'unavailable'});
     await expect(readHistory({ expectedInstallation: 'c2c_inst_0000000000000000000000' })).rejects.toMatchObject({ code: 'INBOX_UNAVAILABLE' });
     await expect(readHistory({ id: target, output: true })).rejects.toMatchObject({ code: 'INBOX_INVALID_ARGUMENT' });
+    await expect(readHistory({ id: target, liveOutput: true })).rejects.toMatchObject({ code: 'INBOX_INVALID_ARGUMENT' });
     await expect(readHistory({ limit: '101' })).rejects.toMatchObject({ code: 'INBOX_INVALID_ARGUMENT' });
     const original = globalThis.fetch;
     let forged: unknown = { schema_version: 1, requests: [{ ...first.requests[0], diff: 'leak' }], has_more: false, next_cursor: null };
